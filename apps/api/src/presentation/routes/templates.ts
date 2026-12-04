@@ -1,21 +1,22 @@
-import type { FastifyInstance } from 'fastify';
+import { Hono } from 'hono';
 import { createTemplateSchema } from '@trikot-bee/shared';
 import { createTemplate, listActiveTemplates } from '../../application/templateService.js';
 import { requireRole } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
 
-export async function templateRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/api/v1/templates', async () => {
-    const templates = await listActiveTemplates();
-    return { templates };
-  });
+export const templateRoutes = new Hono<AppEnv>();
 
-  app.post(
-    '/api/v1/templates',
-    { preHandler: requireRole('ADMIN') },
-    async (request, reply) => {
-      const input = createTemplateSchema.parse(request.body);
-      const template = await createTemplate(input);
-      return reply.status(201).send({ template });
-    }
+templateRoutes.get('/api/v1/templates', async (c) => {
+  const list = await listActiveTemplates(c.get('db'), c.get('config').publicApiUrl);
+  return c.json({ templates: list }, 200);
+});
+
+templateRoutes.post('/api/v1/templates', requireRole('ADMIN'), async (c) => {
+  const input = createTemplateSchema.parse(await c.req.json());
+  const template = await createTemplate(
+    c.get('db'),
+    input,
+    c.get('config').publicApiUrl
   );
-}
+  return c.json({ template }, 201);
+});

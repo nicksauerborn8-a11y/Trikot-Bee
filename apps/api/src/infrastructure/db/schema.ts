@@ -1,126 +1,116 @@
-import {
-  pgEnum,
-  pgTable,
-  uuid,
-  varchar,
-  text,
-  boolean,
-  integer,
-  smallint,
-  jsonb,
-  timestamp,
-  uniqueIndex,
-  index,
-} from 'drizzle-orm/pg-core';
-import type { DesignConfig, JerseyCut, UvZones } from '@trikot-bee/shared';
+import { sql } from 'drizzle-orm';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { DesignConfig, JerseyCut, UserRole, UvZones } from '@trikot-bee/shared';
 
-export const userRoleEnum = pgEnum('user_role', ['USER', 'MODERATOR', 'ADMIN']);
+const isoNow = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
-export const users = pgTable('users', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  username: varchar('username', { length: 32 }).notNull().unique(),
-  email: varchar('email', { length: 255 }).notNull().unique(),
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  username: text('username').notNull().unique(),
+  email: text('email').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
-  role: userRoleEnum('role').notNull().default('USER'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  role: text('role').$type<UserRole>().notNull().default('USER'),
+  createdAt: text('created_at').notNull().default(isoNow),
 });
 
-export const refreshTokens = pgTable(
+export const refreshTokens = sqliteTable(
   'refresh_tokens',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
-    userId: uuid('user_id')
+    id: text('id').primaryKey(),
+    userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     tokenHash: text('token_hash').notNull().unique(),
-    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    revokedAt: timestamp('revoked_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: text('expires_at').notNull(),
+    revokedAt: text('revoked_at'),
+    createdAt: text('created_at').notNull().default(isoNow),
   },
   (table) => [index('idx_refresh_tokens_user_id').on(table.userId)]
 );
 
-export const templates = pgTable('templates', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  name: varchar('name', { length: 100 }).notNull(),
-  cut: varchar('cut', { length: 32 }).$type<JerseyCut>().notNull().default('set-in'),
+export const templates = sqliteTable('templates', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  cut: text('cut').$type<JerseyCut>().notNull().default('set-in'),
   meshStorageKey: text('mesh_storage_key').notNull(),
   normalMapKey: text('normal_map_key').notNull(),
-  uvZones: jsonb('uv_zones').$type<UvZones>().notNull(),
-  isActive: boolean('is_active').notNull().default(true),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  uvZones: text('uv_zones', { mode: 'json' }).$type<UvZones>().notNull(),
+  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+  createdAt: text('created_at').notNull().default(isoNow),
 });
 
-export const userAssets = pgTable(
+export const userAssets = sqliteTable(
   'user_assets',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
-    userId: uuid('user_id')
+    id: text('id').primaryKey(),
+    userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     storageKey: text('storage_key').notNull(),
-    originalFilename: varchar('original_filename', { length: 255 }).notNull(),
-    mimeType: varchar('mime_type', { length: 50 }).notNull(),
+    originalFilename: text('original_filename').notNull(),
+    mimeType: text('mime_type').notNull(),
     fileSizeBytes: integer('file_size_bytes').notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: text('created_at').notNull().default(isoNow),
   },
   (table) => [index('idx_user_assets_user_id').on(table.userId)]
 );
 
-export const designs = pgTable(
+export const designs = sqliteTable(
   'designs',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
-    userId: uuid('user_id')
+    id: text('id').primaryKey(),
+    userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    templateId: uuid('template_id')
+    templateId: text('template_id')
       .notNull()
       .references(() => templates.id),
-    title: varchar('title', { length: 100 }).notNull(),
-    configJson: jsonb('config_json').$type<DesignConfig>().notNull(),
+    title: text('title').notNull(),
+    configJson: text('config_json', { mode: 'json' }).$type<DesignConfig>().notNull(),
     previewFrontKey: text('preview_front_key'),
     previewBackKey: text('preview_back_key'),
-    isPublic: boolean('is_public').notNull().default(false),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
+    updatedAt: text('updated_at').notNull().default(isoNow),
+    createdAt: text('created_at').notNull().default(isoNow),
   },
   (table) => [index('idx_designs_user_id').on(table.userId)]
 );
 
-export const contests = pgTable('contests', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  createdBy: uuid('created_by')
+export const contests = sqliteTable('contests', {
+  id: text('id').primaryKey(),
+  createdBy: text('created_by')
     .notNull()
     .references(() => users.id),
-  title: varchar('title', { length: 150 }).notNull(),
+  title: text('title').notNull(),
   description: text('description').notNull(),
-  requiredTemplateId: uuid('required_template_id').references(() => templates.id),
-  submissionStart: timestamp('submission_start', { withTimezone: true }).notNull(),
-  votingStart: timestamp('voting_start', { withTimezone: true }).notNull(),
-  votingEnd: timestamp('voting_end', { withTimezone: true }).notNull(),
-  maxVotesPerUser: smallint('max_votes_per_user').notNull().default(3),
-  allowSelfVote: boolean('allow_self_vote').notNull().default(false),
+  requiredTemplateId: text('required_template_id').references(() => templates.id),
+  submissionStart: text('submission_start').notNull(),
+  votingStart: text('voting_start').notNull(),
+  votingEnd: text('voting_end').notNull(),
+  maxVotesPerUser: integer('max_votes_per_user').notNull().default(3),
+  allowSelfVote: integer('allow_self_vote', { mode: 'boolean' }).notNull().default(false),
 });
 
-export const contestSubmissions = pgTable(
+export const contestSubmissions = sqliteTable(
   'contest_submissions',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
-    contestId: uuid('contest_id')
+    id: text('id').primaryKey(),
+    contestId: text('contest_id')
       .notNull()
       .references(() => contests.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
+    userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    sourceDesignId: uuid('source_design_id').references(() => designs.id, {
+    sourceDesignId: text('source_design_id').references(() => designs.id, {
       onDelete: 'set null',
     }),
-    title: varchar('title', { length: 100 }).notNull(),
-    frozenConfigJson: jsonb('frozen_config_json').$type<DesignConfig>().notNull(),
+    title: text('title').notNull(),
+    frozenConfigJson: text('frozen_config_json', { mode: 'json' })
+      .$type<DesignConfig>()
+      .notNull(),
     frozenPreviewFrontKey: text('frozen_preview_front_key').notNull(),
     frozenPreviewBackKey: text('frozen_preview_back_key').notNull(),
-    submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+    submittedAt: text('submitted_at').notNull().default(isoNow),
   },
   (table) => [
     uniqueIndex('uq_contest_submissions_contest_user').on(table.contestId, table.userId),
@@ -128,21 +118,21 @@ export const contestSubmissions = pgTable(
   ]
 );
 
-export const contestVotes = pgTable(
+export const contestVotes = sqliteTable(
   'contest_votes',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
-    contestId: uuid('contest_id')
+    id: text('id').primaryKey(),
+    contestId: text('contest_id')
       .notNull()
       .references(() => contests.id, { onDelete: 'cascade' }),
-    submissionId: uuid('submission_id')
+    submissionId: text('submission_id')
       .notNull()
       .references(() => contestSubmissions.id, { onDelete: 'cascade' }),
-    voterId: uuid('voter_id')
+    voterId: text('voter_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    weight: smallint('weight').notNull().default(1),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    weight: integer('weight').notNull().default(1),
+    createdAt: text('created_at').notNull().default(isoNow),
   },
   (table) => [
     uniqueIndex('uq_contest_votes_unique_vote').on(

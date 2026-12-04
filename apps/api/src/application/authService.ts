@@ -8,9 +8,10 @@ import {
   signRefreshToken,
   verifyPassword,
   verifyRefreshToken,
-} from '../infrastructure/auth/tokens.js';
-import { db } from '../infrastructure/db/index.js';
+} from '../infrastructure/auth/crypto.js';
+import type { AppDb } from '../infrastructure/db/index.js';
 import { refreshTokens, users } from '../infrastructure/db/schema.js';
+import type { EnvConfig } from '../infrastructure/env.js';
 
 function toUserDTO(row: typeof users.$inferSelect): UserDTO {
   return {
@@ -18,31 +19,48 @@ function toUserDTO(row: typeof users.$inferSelect): UserDTO {
     username: row.username,
     email: row.email,
     role: row.role,
-    createdAt: row.createdAt.toISOString(),
+    createdAt: row.createdAt,
   };
 }
 
-async function issueTokenPair(user: typeof users.$inferSelect): Promise<{
+async function issueTokenPair(
+  db: AppDb,
+  config: EnvConfig,
+  user: typeof users.$inferSelect
+): Promise<{
   accessToken: string;
   refreshToken: string;
 }> {
-  const accessToken = await signAccessToken({
-    sub: user.id,
-    username: user.username,
-    role: user.role,
-  });
+  const accessToken = await signAccessToken(
+    {
+      sub: user.id,
+      username: user.username,
+      role: user.role,
+    },
+    config.jwtSecret
+  );
 
-  const { token: refreshToken, expiresAt } = await signRefreshToken(user.id);
+  const { token: refreshToken, expiresAt } = await signRefreshToken(
+    user.id,
+    config.jwtRefreshSecret
+  );
+
   await db.insert(refreshTokens).values({
+    id: crypto.randomUUID(),
     userId: user.id,
-    tokenHash: hashRefreshToken(refreshToken),
-    expiresAt,
+    tokenHash: await hashRefreshToken(refreshToken),
+    expiresAt: expiresAt.toISOString(),
+    createdAt: new Date().toISOString(),
   });
 
   return { accessToken, refreshToken };
 }
 
-export async function registerUser(input: RegisterInput): Promise<{
+export async function registerUser(
+  db: AppDb,
+  config: EnvConfig,
+  input: RegisterInput
+): Promise<{
   user: UserDTO;
   accessToken: string;
   refreshToken: string;
@@ -50,7 +68,7 @@ export async function registerUser(input: RegisterInput): Promise<{
   const normalizedEmail = input.email.toLowerCase();
 
   const existing = await db
-    .select({ id: users.id, email: users.email, username: users.username })
+    .select({ id: users.id })
     .from(users)
     .where(eq(users.email, normalizedEmail))
     .limit(1);
@@ -73,10 +91,12 @@ export async function registerUser(input: RegisterInput): Promise<{
   const [created] = await db
     .insert(users)
     .values({
+      id: crypto.randomUUID(),
       username: input.username,
       email: normalizedEmail,
       passwordHash,
       role: 'USER',
+      createdAt: new Date().toISOString(),
     })
     .returning();
 
@@ -84,11 +104,15 @@ export async function registerUser(input: RegisterInput): Promise<{
     throw new DomainError('CREATE_USER_FAILED', 500, 'Account konnte nicht erstellt werden.');
   }
 
-  const tokens = await issueTokenPair(created);
+  const tokens = await issueTokenPair(db, config, created);
   return { user: toUserDTO(created), ...tokens };
 }
 
-export async function loginUser(input: LoginInput): Promise<{
+export async function loginUser(
+  db: AppDb,
+  config: EnvConfig,
+  input: LoginInput
+): Promise<{
   user: UserDTO;
   accessToken: string;
   refreshToken: string;
@@ -109,24 +133,28 @@ export async function loginUser(input: LoginInput): Promise<{
     throw new DomainError('INVALID_CREDENTIALS', 401, 'Ungültige Zugangsdaten.');
   }
 
-  const tokens = await issueTokenPair(user);
+  const tokens = await issueTokenPair(db, config, user);
   return { user: toUserDTO(user), ...tokens };
 }
 
-export async function rotateRefreshToken(rawRefreshToken: string): Promise<{
+export async function rotateRefreshToken(
+  db: AppDb,
+  config: EnvConfig,
+  rawRefreshToken: string
+): Promise<{
   user: UserDTO;
   accessToken: string;
   refreshToken: string;
 }> {
   let payload: { sub: string };
   try {
-    payload = await verifyRefreshToken(rawRefreshToken);
+    payload = await verifyRefreshToken(rawRefreshToken, config.jwtRefreshSecret);
   } catch {
     throw new DomainError('INVALID_REFRESH_TOKEN', 401, 'Sitzung abgelaufen.');
   }
 
-  const tokenHash = hashRefreshToken(rawRefreshToken);
-  const now = new Date();
+  const tokenHash = await hashRefreshToken(rawRefreshToken);
+  const nowIso = new Date().toISOString();
 
   const [stored] = await db
     .select()
@@ -136,7 +164,7 @@ export async function rotateRefreshToken(rawRefreshToken: string): Promise<{
         eq(refreshTokens.tokenHash, tokenHash),
         eq(refreshTokens.userId, payload.sub),
         isNull(refreshTokens.revokedAt),
-        gt(refreshTokens.expiresAt, now)
+        gt(refreshTokens.expiresAt, nowIso)
       )
     )
     .limit(1);
@@ -145,10 +173,9 @@ export async function rotateRefreshToken(rawRefreshToken: string): Promise<{
     throw new DomainError('INVALID_REFRESH_TOKEN', 401, 'Refresh-Token ungültig oder widerrufen.');
   }
 
-  // Revoke used token (rotation)
   await db
     .update(refreshTokens)
-    .set({ revokedAt: now })
+    .set({ revokedAt: nowIso })
     .where(eq(refreshTokens.id, stored.id));
 
   const [user] = await db
@@ -161,20 +188,23 @@ export async function rotateRefreshToken(rawRefreshToken: string): Promise<{
     throw new DomainError('USER_NOT_FOUND', 401, 'Nutzer nicht gefunden.');
   }
 
-  const tokens = await issueTokenPair(user);
+  const tokens = await issueTokenPair(db, config, user);
   return { user: toUserDTO(user), ...tokens };
 }
 
-export async function revokeRefreshToken(rawRefreshToken: string | undefined): Promise<void> {
+export async function revokeRefreshToken(
+  db: AppDb,
+  rawRefreshToken: string | undefined
+): Promise<void> {
   if (!rawRefreshToken) return;
-  const tokenHash = hashRefreshToken(rawRefreshToken);
+  const tokenHash = await hashRefreshToken(rawRefreshToken);
   await db
     .update(refreshTokens)
-    .set({ revokedAt: new Date() })
+    .set({ revokedAt: new Date().toISOString() })
     .where(eq(refreshTokens.tokenHash, tokenHash));
 }
 
-export async function getUserById(userId: string): Promise<UserDTO> {
+export async function getUserById(db: AppDb, userId: string): Promise<UserDTO> {
   const [user] = await db
     .select()
     .from(users)

@@ -1,74 +1,75 @@
 # Trikot-Bee
 
-Selbst gehostete, mandantenfähige Full-Stack-Web-App für photorealistische **3D-Trikotkonfiguration** mit minimalistischer Studio-UI und integrierter **Wettbewerbs- & Voting-Engine**.
+Full-Stack-Web-App für photorealistische **3D-Trikotkonfiguration** mit minimalistischer Studio-UI und integrierter **Wettbewerbs- & Voting-Engine**, optimiert für **Cloudflare Workers + Static Assets**, **D1** und **R2**.
 
 ## Architektur & Stack
 
-- **Frontend (`apps/web`)**: React 19, TypeScript, Vite, Tailwind CSS, Zustand (Undo/Redo-History), TanStack Query
-- **3D/2D Rendering-Pipeline (`apps/web/src/engine`)**: Three.js (React Three Fiber) + Fabric.js Offscreen-UV-Canvas → persistente `THREE.CanvasTexture` mit `requestAnimationFrame`-Throttling, prozeduralen PBR-Maps (Normal, Roughness, AO) sowie `.glb/.gltf`-Support und standardisiertem Front/Back-WebP-Snapshot-Export
-- **Backend API (`apps/api`)**: Node.js 22, Fastify 5, TypeScript, Zod, Drizzle ORM, Argon2id, HttpOnly JWT Access- & rotierende Refresh-Cookies, `sharp` Logo-Sanitisierung
-- **Datenbank & Storage**: PostgreSQL 16 (ACID-Transaktionen mit `pg_advisory_xact_lock` gegen Voting-Race-Conditions) + MinIO (S3-kompatibler Object Storage)
-- **Shared Package (`packages/shared`)**: Geteilte Zod-Schemas, `DesignConfig`-Typen und deterministische `getContestPhase()`-Logik
-- **Reverse Proxy**: Caddy 2 (Auto-HTTPS, HTTP/3, SPA-Auslieferung, Security-Header)
+- **Runtime & Hosting**: **Cloudflare Workers + Static Assets** (`wrangler.toml`) — API (`/api/*`) und gebaute SPA (`apps/web/dist`) laufen auf derselben Domain (kein CORS-Overhead).
+- **Frontend & 3D-Designer (`apps/web`)**: React 19, TypeScript, Vite, Tailwind CSS, Zustand (Undo/Redo-History), TanStack Query, Three.js (`@react-three/fiber`) + Fabric.js Offscreen-UV-Canvas (`THREE.CanvasTexture`, PBR-Maps, `.glb/.gltf`-Support, WebP-Front/Back-Snapshot-Export).
+  - **Enhanced 3D Designer**: Drag & Drop direkt auf das 3D-Trikot oder in die Sidebar, `Ctrl+V` Clipboard-Paste, automatische clientseitige Hintergrundentfernung (`backgroundRemoval.ts`) mit Schachbrett-Vorher/Nachher-Vorschau, Toleranz-Slider (`5–90`), Innenflächen-Entfernung, Auto-Zuschnitt und **7 UV-Zonen** (`chest_left`, `chest_center`, `chest_right`, `sleeve_left`, `sleeve_right`, `neck_back`, `back_lower`).
+- **Backend API (`apps/api`)**: Hono auf Cloudflare Workers, TypeScript, Zod, Drizzle ORM (`drizzle-orm/d1`), WebCrypto (`PBKDF2-SHA256`, `HS256` via `jose`), HttpOnly Cookies, Magic-Byte-/Pixel-Bomb-Image-Validator (`25_000_000` Pixel, max. 2 MB Logo / 3 MB Preview).
+- **Datenbank (`D1`) & Object Storage (`R2`)**:
+  - **Cloudflare D1** (SQLite + Drizzle ORM + SQL-Migrationen in `apps/api/migrations/`).
+  - **Cloudflare R2** (`MEDIA_BUCKET`) für `.glb`-Templates, hochgeladene Logos und WebP-Vorschaubilder.
+- **Shared Package (`packages/shared`)**: Geteilte Zod-Schemas, `DesignConfig`-Typen (`7` UV-Zonen) und deterministische Contest-Phasen-/Leaderboard-Logik (`getContestPhase()`, `compareLeaderboardEntries()`).
+- **Developer Tooling**: **CodeGraph** (`pnpm codegraph:init`) zur Code-Indexierung sowie **Ponytail**-Regeln & -Skills ([`AGENTS.md`](./AGENTS.md), [`.agents/rules/ponytail.md`](./.agents/rules/ponytail.md), `.agents/skills/`).
 
 ## Projektstruktur
 
 ```text
 trikot-bee/
 ├── packages/
-│   └── shared/              # Zod-Schemas, DesignConfig-Typen, Contest-Phase-Logik
+│   └── shared/              # Zod-Schemas, DesignConfig (7 UV-Zonen), Contest-Logik
 ├── apps/
-│   ├── web/                 # Minimalistisches React + Three.js + Fabric.js Studio
+│   ├── web/                 # React + Three.js + Fabric.js 3D Studio
 │   │   └── src/
-│   │       ├── engine/      # ThreeJerseyViewport, UvCanvasManager, PBR & Procedural Mesh
-│   │       ├── features/    # editor, gallery, contests, auth, layout
+│   │       ├── engine/      # ThreeJerseyViewport, UvCanvasManager, backgroundRemoval, PBR/Mesh
+│   │       ├── features/    # editor (EditorPage, AssetDropPanel), gallery, contests, auth, layout
 │   │       ├── api/         # Typisierter Fetch-Client & TanStack Query Hooks
 │   │       └── stores/      # Zustand (Undo/Redo-History & Auth-State)
-│   └── api/                 # Fastify Clean-Architecture Backend
+│   └── api/                 # Hono Cloudflare Worker + D1 + R2
+│       ├── migrations/      # 0001_initial.sql (Schema), 0002_seed.sql (Templates, Admin, Contests)
 │       └── src/
+│           ├── worker.ts    # Hono Entrypoint + Static Assets Fallback
 │           ├── domain/      # ContestRules, DomainError
-│           ├── application/ # Auth, Templates, Assets, Designs, Contests Use Cases
-│           ├── infrastructure/ # Drizzle DB, SQL-Migrationen, MinIO S3, Sharp, JWT/Argon2id
-│           └── presentation/# Fastify Routes, Auth/RBAC Middleware, Error-Handler
-└── docker/
-    ├── Caddyfile
-    ├── Dockerfile.api
-    ├── Dockerfile.web
-    └── docker-compose.yml
+│           ├── application/ # Auth, Templates, Assets, Designs, Contests Services
+│           ├── infrastructure/ # D1 Drizzle Schema, R2 Storage, WebCrypto, ImageValidator
+│           └── presentation/# Hono Routes, Auth/RBAC Middleware, Error-Handler
+├── wrangler.toml            # Cloudflare Workers, Static Assets, D1 & R2 Bindings
+├── .dev.vars.example        # Lokale Wrangler Secrets Vorlage
+└── CLOUDFLARE_SETUP.md      # 5-Schritte-Cloudflare-Setup-Anleitung
 ```
 
-## Schnellstart (Docker Compose)
+## Setup & Deployment (Cloudflare)
 
-1. Umgebungsvariablen anlegen:
-   ```bash
-   cp .env.example .env
-   ```
-   *(Passwörter und `JWT_SECRET` in `.env` anpassen.)*
+Die vollständige Einrichtung (D1-Datenbank, R2-Bucket, Secrets, Migrationen und Deployment) steht in [`CLOUDFLARE_SETUP.md`](./CLOUDFLARE_SETUP.md).
 
-2. Stack starten:
-   ```bash
-   docker compose --env-file .env -f docker/docker-compose.yml up -d --build
-   ```
-
-3. Anwendung öffnen unter `http://localhost` (oder der in `SITE_ADDRESS` konfigurierten Domain).
-
-> Beim ersten Start werden automatisch die PostgreSQL-Migrationen ausgeführt, 5 Standard-Trikot-Templates angelegt und ein Demo-Admin (`admin@trikot-bee.local` / `Admin1234!`) sowie zwei Beispiel-Wettbewerbe geseedet.
-
-## Lokale Entwicklung
-
-Voraussetzungen: Node.js ≥ 22, pnpm ≥ 9, PostgreSQL 16 und MinIO (z. B. über `docker compose up postgres minio`).
+Kurzfassung für lokale Entwicklung mit Wrangler (inkl. geseedetem Demo-Admin `admin@trikot-bee.local` / `Admin1234!`):
 
 ```bash
 pnpm install
-pnpm dev
+cp .dev.vars.example .dev.vars
+pnpm db:migrate:local
+pnpm dev:cf
 ```
 
-- Frontend: `http://localhost:5173`
-- API: `http://localhost:3000`
+## Wichtige Befehle
 
-## Sicherheits- & Produktions-Maßnahmen
+| Befehl | Beschreibung |
+| --- | --- |
+| `pnpm test` | Führt alle Unit- und Integrationstests in `shared`, `api` und `web` aus |
+| `pnpm typecheck` | TypeScript-Prüfung über alle Workspaces |
+| `pnpm build` | Baut `shared`, prüft `api` und erstellt das Vite-Bundle `apps/web/dist` |
+| `pnpm dev:cf` | Baut `shared` & `web` und startet den lokalen Cloudflare Worker (`wrangler dev`) |
+| `pnpm deploy` | Baut `shared` & `web` und deployt Worker + Static Assets via `wrangler deploy` |
+| `pnpm db:migrate:local` | Wendet D1-Migrationen lokal an (`trikot-bee-db --local`) |
+| `pnpm db:migrate:remote` | Wendet D1-Migrationen auf Cloudflare an (`trikot-bee-db --remote`) |
+| `pnpm codegraph:init` | Initialisiert/aktualisiert den lokalen CodeGraph-Index (`.codegraph/`) |
 
-- **Logo-Upload-Schutz**: Magic-Byte-Prüfung, Pixel-Bomb-Limit (`25_000_000` Pixel), Verbot von SVG-Skripten, serverseitige Neukodierung als WebP (max. `1024×1024`, max. 2 MB) und Auslieferung mit `Content-Security-Policy: default-src 'none'; sandbox`.
-- **VRAM-Schutz im 3D-Editor**: Exakt eine persistente `THREE.CanvasTexture` pro Session (`needsUpdate = true` statt Neuallokation) + verpflichtendes `.dispose()` beim Unmount.
-- **Race-Condition-sicheres Voting**: Transaktionale Serialisierung über `pg_advisory_xact_lock(hashtext(contest_id || ':' || voter_id))` + eindeutige DB-Constraints.
-- **Deterministische Contest-Phasen**: Status (`UPCOMING`, `SUBMISSION`, `VOTING`, `CLOSED`) wird stets deterministisch aus `NOW()` und Zeitstempeln berechnet (kein fehleranfälliger Cronjob).
+> **Hinweis für Windows (PowerShell):** Falls die ExecutionPolicy `.ps1`-Shims blockiert, Befehle über `cmd /c pnpm ...` ausführen.
+
+## Sicherheits- & Qualitätsmaßnahmen
+
+- **Upload- & Media-Schutz**: Magic-Byte-Prüfung (PNG, WebP, JPEG; Ablehnung roher SVGs im API-Upload), Pixel-Bomb-Limit (`25_000_000` Pixel), Größenlimits (2 MB Logo, 3 MB Preview) und Auslieferung über `/api/v1/media/*` mit `Content-Security-Policy: default-src 'none'; sandbox` und `X-Content-Type-Options: nosniff`.
+- **VRAM-Schutz im 3D-Editor**: Persistente `THREE.CanvasTexture` pro Session (`needsUpdate = true`) + `.dispose()` beim Unmount.
+- **Sicheres Voting & Deterministische Phasen**: `allowSelfVote`-Prüfung, `maxVotesPerUser`-Durchsetzung, eindeutige DB-Constraints (`UNIQUE(contest_id, submission_id, voter_id)`) sowie deterministische Berechnung von Contest-Phasen (`UPCOMING`, `SUBMISSION`, `VOTING`, `CLOSED`).

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import { Hono } from 'hono';
 import { z } from 'zod';
 import { createDesignSchema, updateDesignSchema } from '@trikot-bee/shared';
 import {
@@ -10,42 +10,65 @@ import {
   updateDesign,
 } from '../../application/designService.js';
 import { optionalAuth, requireAuth } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
 
 const designIdParams = z.object({ id: z.string().uuid() });
 
-export async function designRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/api/v1/designs', { preHandler: requireAuth }, async (request) => {
-    const designs = await listMyDesigns(request.authUser!.sub);
-    return { designs };
-  });
+export const designRoutes = new Hono<AppEnv>();
 
-  app.get('/api/v1/designs/public', async () => {
-    const designs = await listPublicDesigns();
-    return { designs };
-  });
+designRoutes.get('/api/v1/designs', requireAuth, async (c) => {
+  const list = await listMyDesigns(
+    c.get('db'),
+    c.get('authUser')!.sub,
+    c.get('config').publicApiUrl
+  );
+  return c.json({ designs: list }, 200);
+});
 
-  app.get('/api/v1/designs/:id', { preHandler: optionalAuth }, async (request) => {
-    const { id } = designIdParams.parse(request.params);
-    const design = await getDesignById(id, request.authUser?.sub);
-    return { design };
-  });
+designRoutes.get('/api/v1/designs/public', async (c) => {
+  const list = await listPublicDesigns(c.get('db'), c.get('config').publicApiUrl);
+  return c.json({ designs: list }, 200);
+});
 
-  app.post('/api/v1/designs', { preHandler: requireAuth }, async (request, reply) => {
-    const input = createDesignSchema.parse(request.body);
-    const design = await createDesign(request.authUser!.sub, input);
-    return reply.status(201).send({ design });
-  });
+designRoutes.get('/api/v1/designs/:id', optionalAuth, async (c) => {
+  const { id } = designIdParams.parse({ id: c.req.param('id') });
+  const design = await getDesignById(
+    c.get('db'),
+    id,
+    c.get('authUser')?.sub,
+    c.get('config').publicApiUrl
+  );
+  return c.json({ design }, 200);
+});
 
-  app.patch('/api/v1/designs/:id', { preHandler: requireAuth }, async (request) => {
-    const { id } = designIdParams.parse(request.params);
-    const input = updateDesignSchema.parse(request.body);
-    const design = await updateDesign(id, request.authUser!.sub, input);
-    return { design };
-  });
+designRoutes.post('/api/v1/designs', requireAuth, async (c) => {
+  const input = createDesignSchema.parse(await c.req.json());
+  const design = await createDesign(
+    c.get('db'),
+    c.env.MEDIA_BUCKET,
+    c.get('authUser')!.sub,
+    input,
+    c.get('config').publicApiUrl
+  );
+  return c.json({ design }, 201);
+});
 
-  app.delete('/api/v1/designs/:id', { preHandler: requireAuth }, async (request, reply) => {
-    const { id } = designIdParams.parse(request.params);
-    await deleteDesign(id, request.authUser!.sub);
-    return reply.status(204).send();
-  });
-}
+designRoutes.patch('/api/v1/designs/:id', requireAuth, async (c) => {
+  const { id } = designIdParams.parse({ id: c.req.param('id') });
+  const input = updateDesignSchema.parse(await c.req.json());
+  const design = await updateDesign(
+    c.get('db'),
+    c.env.MEDIA_BUCKET,
+    id,
+    c.get('authUser')!.sub,
+    input,
+    c.get('config').publicApiUrl
+  );
+  return c.json({ design }, 200);
+});
+
+designRoutes.delete('/api/v1/designs/:id', requireAuth, async (c) => {
+  const { id } = designIdParams.parse({ id: c.req.param('id') });
+  await deleteDesign(c.get('db'), c.env.MEDIA_BUCKET, id, c.get('authUser')!.sub);
+  return c.body(null, 204);
+});

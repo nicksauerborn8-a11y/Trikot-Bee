@@ -7,10 +7,10 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentRef,
 } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { DesignConfig, UvZones } from '@trikot-bee/shared';
 import { createFabricPbrMaps } from './pbrTextures';
 import {
@@ -49,7 +49,7 @@ function getCameraCoords(view: CameraViewPreset): [number, number, number] {
 
 function JerseyScene({ config, uvZones, meshUrl, sceneApiRef }: JerseySceneProps) {
   const { gl, scene, camera } = useThree();
-  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
   const groupContainerRef = useRef<THREE.Group | null>(null);
   const [loadedGltf, setLoadedGltf] = useState<THREE.Group | null>(null);
 

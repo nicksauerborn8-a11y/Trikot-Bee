@@ -1,0 +1,94 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { LogoPlacement } from '@trikot-bee/shared';
+import { useEditorStore } from '../stores/editorStore';
+
+function makeLogo(id: string, zone: LogoPlacement['zone'] = 'chest_left'): LogoPlacement {
+  return {
+    id,
+    zone,
+    assetUrl: `https://example.com/${id}.webp`,
+    offsetX: 0,
+    offsetY: 0,
+    scale: 1,
+    rotation: 0,
+    opacity: 1,
+  };
+}
+
+describe('editorStore', () => {
+  beforeEach(() => {
+    useEditorStore.getState().resetDesign('tpl-1');
+  });
+
+  it('adds, updates, and removes logos with undo/redo support', () => {
+    const logoA = makeLogo('logo-a', 'chest_left');
+    useEditorStore.getState().addLogo(logoA);
+    expect(useEditorStore.getState().config.logos).toHaveLength(1);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+
+    useEditorStore.getState().updateLogo('logo-a', { zone: 'chest_right', scale: 1.5 });
+    expect(useEditorStore.getState().config.logos[0]?.zone).toBe('chest_right');
+    expect(useEditorStore.getState().config.logos[0]?.scale).toBe(1.5);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().config.logos[0]?.zone).toBe('chest_left');
+
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().config.logos[0]?.zone).toBe('chest_right');
+
+    useEditorStore.getState().removeLogo('logo-a');
+    expect(useEditorStore.getState().config.logos).toHaveLength(0);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().config.logos).toHaveLength(1);
+  });
+
+  it('moves logo layers up and down with boundary clamping and undo/redo history', () => {
+    useEditorStore.getState().addLogo(makeLogo('a'));
+    useEditorStore.getState().addLogo(makeLogo('b'));
+    useEditorStore.getState().addLogo(makeLogo('c'));
+
+    expect(useEditorStore.getState().config.logos.map((l) => l.id)).toEqual(['a', 'b', 'c']);
+
+    // Boundary clamp: 'a' is already at bottom (index 0)
+    const pastLenBeforeClampDown = useEditorStore.getState().past.length;
+    useEditorStore.getState().moveLogoLayer('a', 'down');
+    expect(useEditorStore.getState().config.logos.map((l) => l.id)).toEqual(['a', 'b', 'c']);
+    expect(useEditorStore.getState().past.length).toBe(pastLenBeforeClampDown);
+
+    // Boundary clamp: 'c' is already at top (last index)
+    useEditorStore.getState().moveLogoLayer('c', 'up');
+    expect(useEditorStore.getState().config.logos.map((l) => l.id)).toEqual(['a', 'b', 'c']);
+    expect(useEditorStore.getState().past.length).toBe(pastLenBeforeClampDown);
+
+    // Move 'a' up -> ['b', 'a', 'c']
+    useEditorStore.getState().moveLogoLayer('a', 'up');
+    expect(useEditorStore.getState().config.logos.map((l) => l.id)).toEqual(['b', 'a', 'c']);
+
+    // Move 'c' down -> ['b', 'c', 'a']
+    useEditorStore.getState().moveLogoLayer('c', 'down');
+    expect(useEditorStore.getState().config.logos.map((l) => l.id)).toEqual(['b', 'c', 'a']);
+
+    // Undo restores previous layer order
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().config.logos.map((l) => l.id)).toEqual(['b', 'a', 'c']);
+
+    // Redo re-applies layer move
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().config.logos.map((l) => l.id)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('resets design state cleanly', () => {
+    useEditorStore.getState().addLogo(makeLogo('a'));
+    useEditorStore.getState().setTitle('Mein Trikot');
+    useEditorStore.getState().resetDesign('tpl-2');
+
+    const state = useEditorStore.getState();
+    expect(state.templateId).toBe('tpl-2');
+    expect(state.title).toBe('Neues Trikot');
+    expect(state.config.logos).toEqual([]);
+    expect(state.past).toEqual([]);
+    expect(state.future).toEqual([]);
+    expect(state.isDirty).toBe(false);
+  });
+});

@@ -1,37 +1,66 @@
-import type { FastifyInstance } from 'fastify';
+import { Hono } from 'hono';
 import { DomainError } from '../../domain/errors.js';
-import { getObjectStream } from '../../infrastructure/storage/s3Client.js';
+import { getObject } from '../../infrastructure/storage/r2Storage.js';
+import type { AppEnv } from '../types.js';
 
+const MEDIA_PREFIX = '/api/v1/media/';
 const ALLOWED_KEY_PREFIXES = ['logos/', 'previews/', 'contests/', 'templates/'];
 
-export async function mediaRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/api/v1/media/*', async (request, reply) => {
-    const rawKey = (request.params as { '*': string })['*'];
-    if (!rawKey || rawKey.includes('..') || rawKey.includes('\\')) {
-      throw new DomainError('INVALID_MEDIA_KEY', 400, 'Ungültiger Medienpfad.');
-    }
-
-    const decodedKey = rawKey
-      .split('/')
-      .map((s) => decodeURIComponent(s))
-      .join('/');
-
-    if (!ALLOWED_KEY_PREFIXES.some((prefix) => decodedKey.startsWith(prefix))) {
-      throw new DomainError('FORBIDDEN_MEDIA_KEY', 403, 'Zugriff verweigert.');
-    }
-
-    try {
-      const object = await getObjectStream(decodedKey);
-      reply.header('Content-Type', object.contentType);
-      reply.header('Cache-Control', 'public, max-age=31536000, immutable');
-      reply.header('X-Content-Type-Options', 'nosniff');
-      reply.header('Content-Security-Policy', "default-src 'none'; sandbox");
-      if (object.contentLength !== undefined) {
-        reply.header('Content-Length', object.contentLength);
-      }
-      return reply.send(object.body);
-    } catch {
-      throw new DomainError('MEDIA_NOT_FOUND', 404, 'Datei nicht gefunden.');
-    }
-  });
+function inferContentType(key: string, stored?: string): string {
+  const lower = key.toLowerCase();
+  if (lower.endsWith('.glb')) return 'model/gltf-binary';
+  if (stored) return stored;
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  return 'application/octet-stream';
 }
+
+export const mediaRoutes = new Hono<AppEnv>();
+
+mediaRoutes.get('/api/v1/media/*', async (c) => {
+  const rawKey = c.req.path.startsWith(MEDIA_PREFIX)
+    ? c.req.path.slice(MEDIA_PREFIX.length)
+    : '';
+
+  if (!rawKey || rawKey.includes('..') || rawKey.includes('\\')) {
+    throw new DomainError('INVALID_MEDIA_KEY', 400, 'Ungültiger Medienpfad.');
+  }
+
+  let decodedSegments: string[];
+  try {
+    decodedSegments = rawKey.split('/').map((s) => decodeURIComponent(s));
+  } catch {
+    throw new DomainError('INVALID_MEDIA_KEY', 400, 'Ungültiger Medienpfad.');
+  }
+
+  if (
+    decodedSegments.some((s) => !s || s === '.' || s === '..' || s.includes('..') || s.includes('\\'))
+  ) {
+    throw new DomainError('INVALID_MEDIA_KEY', 400, 'Ungültiger Medienpfad.');
+  }
+
+  const decodedKey = decodedSegments.join('/');
+  if (!ALLOWED_KEY_PREFIXES.some((prefix) => decodedKey.startsWith(prefix))) {
+    throw new DomainError('FORBIDDEN_MEDIA_KEY', 403, 'Zugriff verweigert.');
+  }
+
+  const object = await getObject(c.env.MEDIA_BUCKET, decodedKey);
+  if (!object) {
+    throw new DomainError('MEDIA_NOT_FOUND', 404, 'Datei nicht gefunden.');
+  }
+
+  const headers = new Headers();
+  headers.set('Content-Type', inferContentType(decodedKey, object.httpMetadata?.contentType));
+  headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
+  if (object.size !== undefined) {
+    headers.set('Content-Length', String(object.size));
+  }
+
+  return new Response(object.body, {
+    status: 200,
+    headers,
+  });
+});

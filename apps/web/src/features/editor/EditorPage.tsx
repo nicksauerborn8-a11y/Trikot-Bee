@@ -3,19 +3,19 @@ import {
   Check,
   Globe,
   Lock,
-  Plus,
   Redo2,
   RotateCcw,
   Save,
-  Trash2,
+  Sparkles,
   Undo2,
   Upload,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import {
   DEFAULT_UV_ZONES,
   type FontFamily,
   type JerseyCut,
+  type LogoPlacement,
   type LogoZoneId,
   type PatternType,
 } from '@trikot-bee/shared';
@@ -26,6 +26,7 @@ import {
   useUploadLogoMutation,
   useUserAssets,
 } from '../../api/hooks';
+import { processAssetImage } from '../../engine/backgroundRemoval';
 import {
   ThreeJerseyViewport,
   type CameraViewPreset,
@@ -33,6 +34,12 @@ import {
 } from '../../engine/ThreeJerseyViewport';
 import { useAuthStore } from '../../stores/authStore';
 import { useEditorStore } from '../../stores/editorStore';
+import {
+  ALL_ZONE_OPTIONS,
+  AssetDropPanel,
+  type BgRemovalSettings,
+  type RecentAssetPreview,
+} from './AssetDropPanel';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 
 type InspectorTab = 'cut' | 'colors' | 'logos' | 'back';
@@ -64,22 +71,37 @@ const FONT_OPTIONS: FontFamily[] = [
   'JetBrains Mono',
 ];
 
-const ZONE_OPTIONS: Array<{ id: LogoZoneId; label: string }> = [
-  { id: 'chest_left', label: 'Brust links' },
-  { id: 'chest_center', label: 'Brust Mitte' },
-  { id: 'sleeve_left', label: 'Ärmel links' },
-  { id: 'sleeve_right', label: 'Ärmel rechts' },
-  { id: 'neck_back', label: 'Nacken' },
-];
+function toUploadFile(blob: Blob, originalName: string, mimeType: 'image/webp' | 'image/png'): File {
+  const stem = originalName.replace(/\.[^.]+$/, '') || 'logo';
+  const ext = mimeType === 'image/webp' ? 'webp' : 'png';
+  return new File([blob], `${stem}.${ext}`, { type: mimeType });
+}
+
+function isSupportedImageFile(file: File): boolean {
+  if (file.type.startsWith('image/')) return true;
+  return /\.(png|jpe?g|webp|svg)$/i.test(file.name);
+}
 
 export function EditorPage() {
   const viewportRef = useRef<ThreeJerseyViewportHandle | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
+  const rawSourceMapRef = useRef(new Map<string, File | Blob | string>());
 
   const [tab, setTab] = useState<InspectorTab>('cut');
   const [cameraView, setCameraView] = useState<CameraViewPreset>('front');
   const [selectedZone, setSelectedZone] = useState<LogoZoneId>('chest_left');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isViewportDragging, setIsViewportDragging] = useState(false);
+  const [isProcessingAsset, setIsProcessingAsset] = useState(false);
+  const [bgSettings, setBgSettings] = useState<BgRemovalSettings>({
+    enabled: true,
+    tolerance: 32,
+    removeInteriorHoles: false,
+    trim: true,
+  });
+  const [recentPreview, setRecentPreview] = useState<
+    (RecentAssetPreview & { source: File | Blob | string }) | null
+  >(null);
 
   const user = useAuthStore((s) => s.user);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
@@ -100,6 +122,7 @@ export function EditorPage() {
     addLogo,
     updateLogo,
     removeLogo,
+    moveLogoLayer,
     undo,
     redo,
     resetDesign,
@@ -121,10 +144,10 @@ export function EditorPage() {
 
   const activeTemplate = templates.find((t) => t.id === templateId) ?? templates[0];
 
-  const flashStatus = (msg: string) => {
+  const flashStatus = useCallback((msg: string) => {
     setStatusMessage(msg);
     window.setTimeout(() => setStatusMessage(null), 2800);
-  };
+  }, []);
 
   const handleCameraPreset = (preset: CameraViewPreset) => {
     setCameraView(preset);
@@ -139,52 +162,263 @@ export function EditorPage() {
     updateConfig((prev) => ({ ...prev, cut }));
   };
 
-  const handleLogoFileChange = async (file: File | undefined) => {
-    if (!file) return;
+  const handleImportFiles = useCallback(
+    async (fileList: FileList | File[], zoneOverride?: LogoZoneId) => {
+      const files = Array.from(fileList).filter(isSupportedImageFile);
+      if (files.length === 0) {
+        flashStatus('Bitte PNG, WebP, JPG oder SVG verwenden');
+        return;
+      }
 
-    if (user) {
+      const targetZone = zoneOverride ?? selectedZone;
+      setIsProcessingAsset(true);
+      let placedCount = 0;
+      let lastProcessedStatus: 'removed' | 'skipped' | 'unchanged' = 'unchanged';
+
       try {
-        const asset = await uploadLogo.mutateAsync(file);
-        addLogo({
-          id: crypto.randomUUID(),
-          zone: selectedZone,
-          assetId: asset.id,
-          assetUrl: asset.url,
-          offsetX: 0,
-          offsetY: 0,
-          scale: 1,
-          rotation: 0,
-          opacity: 1,
-        });
-        flashStatus('Logo hochgeladen & bereinigt');
+        for (const file of files) {
+          const processed = await processAssetImage(file, {
+            enabled: bgSettings.enabled,
+            tolerance: bgSettings.tolerance,
+            removeInteriorHoles: bgSettings.removeInteriorHoles,
+            trim: bgSettings.trim,
+            autoSkipIfTransparent: true,
+          });
+
+          const logoId = crypto.randomUUID();
+          rawSourceMapRef.current.set(logoId, file);
+
+          let assetId: string | undefined;
+          let assetUrl = processed.dataUrl;
+
+          if (user) {
+            const cleanFile = toUploadFile(processed.blob, file.name, processed.mimeType);
+            const asset = await uploadLogo.mutateAsync(cleanFile);
+            assetId = asset.id;
+            assetUrl = asset.url;
+          }
+
+          addLogo({
+            id: logoId,
+            zone: targetZone,
+            assetId,
+            assetUrl,
+            name: file.name.slice(0, 120),
+            backgroundRemoved: processed.backgroundRemoved,
+            offsetX: 0,
+            offsetY: 0,
+            scale: 1,
+            rotation: 0,
+            opacity: 1,
+          });
+          placedCount++;
+          lastProcessedStatus = processed.backgroundRemoved
+            ? 'removed'
+            : processed.skippedAlreadyTransparent
+              ? 'skipped'
+              : 'unchanged';
+
+          setRecentPreview({
+            source: file,
+            name: file.name,
+            originalDataUrl: processed.originalDataUrl,
+            processedDataUrl: processed.dataUrl,
+            backgroundRemoved: processed.backgroundRemoved,
+            skippedAlreadyTransparent: processed.skippedAlreadyTransparent,
+            targetLogoId: logoId,
+          });
+        }
+
+        if (placedCount === 1) {
+          flashStatus(
+            lastProcessedStatus === 'removed'
+              ? 'Hintergrund entfernt & platziert'
+              : lastProcessedStatus === 'skipped'
+                ? 'Bereits transparent · Platziert'
+                : 'Grafik platziert'
+          );
+        } else if (placedCount > 1) {
+          flashStatus(`${placedCount} Grafiken platziert`);
+        }
       } catch (err) {
         flashStatus((err as Error).message);
+      } finally {
+        setIsProcessingAsset(false);
       }
-      return;
-    }
+    },
+    [addLogo, bgSettings, flashStatus, selectedZone, uploadLogo, user]
+  );
 
-    // Local preview mode for guests before signing in
-    if (file.size > 2 * 1024 * 1024) {
-      flashStatus('Maximal 2 MB erlaubt');
-      return;
+  const handleReapplyPreview = useCallback(async () => {
+    if (!recentPreview) return;
+    setIsProcessingAsset(true);
+    try {
+      const processed = await processAssetImage(recentPreview.source, {
+        enabled: bgSettings.enabled,
+        tolerance: bgSettings.tolerance,
+        removeInteriorHoles: bgSettings.removeInteriorHoles,
+        trim: bgSettings.trim,
+        autoSkipIfTransparent: false,
+      });
+
+      let assetId: string | undefined;
+      let assetUrl = processed.dataUrl;
+
+      if (recentPreview.targetLogoId) {
+        const exists = config.logos.some((l) => l.id === recentPreview.targetLogoId);
+        if (exists) {
+          if (user) {
+            const cleanFile = toUploadFile(processed.blob, recentPreview.name, processed.mimeType);
+            const asset = await uploadLogo.mutateAsync(cleanFile);
+            assetId = asset.id;
+            assetUrl = asset.url;
+          }
+          updateLogo(recentPreview.targetLogoId, {
+            assetId,
+            assetUrl,
+            backgroundRemoved: processed.backgroundRemoved,
+          });
+        }
+      }
+
+      setRecentPreview({
+        ...recentPreview,
+        originalDataUrl: processed.originalDataUrl,
+        processedDataUrl: processed.dataUrl,
+        backgroundRemoved: processed.backgroundRemoved,
+        skippedAlreadyTransparent: processed.skippedAlreadyTransparent,
+      });
+      flashStatus('Freistellung aktualisiert');
+    } catch (err) {
+      flashStatus((err as Error).message);
+    } finally {
+      setIsProcessingAsset(false);
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        addLogo({
-          id: crypto.randomUUID(),
-          zone: selectedZone,
-          assetUrl: reader.result,
-          offsetX: 0,
-          offsetY: 0,
-          scale: 1,
-          rotation: 0,
-          opacity: 1,
+  }, [bgSettings, config.logos, flashStatus, recentPreview, updateLogo, uploadLogo, user]);
+
+  const handleRemoveLogoBackground = useCallback(
+    async (logo: LogoPlacement) => {
+      setIsProcessingAsset(true);
+      try {
+        const source = rawSourceMapRef.current.get(logo.id) ?? logo.assetUrl;
+        const processed = await processAssetImage(source, {
+          enabled: true,
+          tolerance: bgSettings.tolerance,
+          removeInteriorHoles: bgSettings.removeInteriorHoles,
+          trim: bgSettings.trim,
+          autoSkipIfTransparent: false,
         });
-        flashStatus('Lokale Vorschau hinzugefügt');
+
+        let assetId = logo.assetId;
+        let assetUrl = processed.dataUrl;
+        if (user) {
+          const cleanFile = toUploadFile(
+            processed.blob,
+            logo.name ?? 'logo',
+            processed.mimeType
+          );
+          const asset = await uploadLogo.mutateAsync(cleanFile);
+          assetId = asset.id;
+          assetUrl = asset.url;
+        }
+
+        updateLogo(logo.id, {
+          assetId,
+          assetUrl,
+          backgroundRemoved: processed.backgroundRemoved,
+        });
+
+        setRecentPreview({
+          source,
+          name: logo.name ?? 'Logo',
+          originalDataUrl: processed.originalDataUrl,
+          processedDataUrl: processed.dataUrl,
+          backgroundRemoved: processed.backgroundRemoved,
+          skippedAlreadyTransparent: processed.skippedAlreadyTransparent,
+          targetLogoId: logo.id,
+        });
+        flashStatus('Hintergrund entfernt');
+      } catch (err) {
+        flashStatus((err as Error).message);
+      } finally {
+        setIsProcessingAsset(false);
+      }
+    },
+    [bgSettings, flashStatus, updateLogo, uploadLogo, user]
+  );
+
+  // Global Ctrl+V clipboard image paste support
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const files: File[] = [];
+      const items = e.clipboardData?.items;
+      if (items) {
+        for (const item of Array.from(items)) {
+          if (item.kind === 'file' && item.type.startsWith('image/')) {
+            const f = item.getAsFile();
+            if (f) files.push(f);
+          }
+        }
+      }
+      if (files.length === 0 && e.clipboardData?.files?.length) {
+        for (const f of Array.from(e.clipboardData.files)) {
+          if (isSupportedImageFile(f)) files.push(f);
+        }
+      }
+      if (files.length > 0) {
+        e.preventDefault();
+        setTab('logos');
+        void handleImportFiles(files);
       }
     };
-    reader.readAsDataURL(file);
+
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [handleImportFiles]);
+
+  const handleViewportDragEnter = (e: DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsViewportDragging(true);
+  };
+
+  const handleViewportDragOver = (e: DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleViewportDragLeave = (e: DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsViewportDragging(false);
+    }
+  };
+
+  const handleViewportDrop = (e: DragEvent<HTMLElement>, zoneOverride?: LogoZoneId) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsViewportDragging(false);
+
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      if (zoneOverride) setSelectedZone(zoneOverride);
+      setTab('logos');
+      void handleImportFiles(e.dataTransfer.files, zoneOverride ?? selectedZone);
+    }
   };
 
   const handleExportSnapshot = async () => {
@@ -253,13 +487,59 @@ export function EditorPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       {/* Left/Center: Minimalist 3D Studio Canvas */}
-      <section className="relative min-h-[420px] flex-1 bg-surface">
+      <section
+        onDragEnter={handleViewportDragEnter}
+        onDragOver={handleViewportDragOver}
+        onDragLeave={handleViewportDragLeave}
+        onDrop={(e) => handleViewportDrop(e)}
+        className="relative min-h-[420px] flex-1 bg-surface"
+      >
         <ThreeJerseyViewport
           ref={viewportRef}
           config={config}
           uvZones={activeTemplate?.uvZones ?? DEFAULT_UV_ZONES}
           meshUrl={activeTemplate?.meshUrl}
         />
+
+        {isViewportDragging && (
+          <div className="absolute inset-3 z-20 flex flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed border-ink bg-white/90 p-6 text-center backdrop-blur-sm">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-white">
+              <Upload className="h-4 w-4 text-ink" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-ink">
+                Grafik direkt auf das Trikot ziehen
+              </p>
+              <p className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
+                <Sparkles className="h-3 w-3 text-bee" />
+                {bgSettings.enabled
+                  ? `Hintergrund-Entfernung aktiv (Toleranz ${bgSettings.tolerance})`
+                  : 'Hintergrund-Entfernung deaktiviert'}
+              </p>
+            </div>
+            <div className="flex max-w-md flex-wrap justify-center gap-1.5">
+              {ALL_ZONE_OPTIONS.map((z) => (
+                <button
+                  key={z.id}
+                  type="button"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (selectedZone !== z.id) setSelectedZone(z.id);
+                  }}
+                  onDrop={(e) => handleViewportDrop(e, z.id)}
+                  className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                    selectedZone === z.id
+                      ? 'border-ink bg-ink text-white'
+                      : 'border-hairline bg-white text-zinc-600'
+                  }`}
+                >
+                  {z.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Floating top-left: Title + Undo/Redo */}
         <div className="pointer-events-none absolute left-4 top-4 right-4 flex items-center justify-between gap-2">
@@ -573,214 +853,36 @@ export function EditorPage() {
           )}
 
           {tab === 'logos' && (
-            <>
-              <div className="space-y-3">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-                  Zielzone
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {ZONE_OPTIONS.map((z) => (
-                    <button
-                      key={z.id}
-                      type="button"
-                      onClick={() => setSelectedZone(z.id)}
-                      className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
-                        selectedZone === z.id
-                          ? 'border-ink bg-ink text-white'
-                          : 'border-hairline text-zinc-600 hover:border-zinc-400'
-                      }`}
-                    >
-                      {z.label}
-                    </button>
-                  ))}
-                </div>
-
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/png,image/webp,image/jpeg,image/svg+xml"
-                  className="hidden"
-                  onChange={(e) => {
-                    void handleLogoFileChange(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={uploadLogo.isPending}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-zinc-300 py-3 text-xs font-medium text-zinc-700 transition-colors hover:border-ink hover:text-ink"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  {uploadLogo.isPending
-                    ? 'Wird bereinigt…'
-                    : 'Logo hochladen (PNG, WebP, SVG · max. 2 MB)'}
-                </button>
-              </div>
-
-              {/* Previously uploaded assets */}
-              {assets.length > 0 && (
-                <div className="space-y-2 border-t border-hairline pt-4">
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-                    Meine Logos
-                  </p>
-                  <div className="grid grid-cols-4 gap-2">
-                    {assets.map((asset) => (
-                      <button
-                        key={asset.id}
-                        type="button"
-                        onClick={() =>
-                          addLogo({
-                            id: crypto.randomUUID(),
-                            zone: selectedZone,
-                            assetId: asset.id,
-                            assetUrl: asset.url,
-                            offsetX: 0,
-                            offsetY: 0,
-                            scale: 1,
-                            rotation: 0,
-                            opacity: 1,
-                          })
-                        }
-                        title={`Auf ${selectedZone} platzieren`}
-                        className="group relative flex aspect-square items-center justify-center rounded border border-hairline bg-surface p-1.5 hover:border-ink"
-                      >
-                        <img
-                          src={asset.url}
-                          alt={asset.originalFilename}
-                          className="max-h-full max-w-full object-contain"
-                        />
-                        <Plus className="absolute right-1 top-1 h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Active placed logos */}
-              <div className="space-y-3 border-t border-hairline pt-4">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-                  Platzierte Logos ({config.logos.length})
-                </p>
-
-                {config.logos.length === 0 ? (
-                  <p className="text-xs text-zinc-400">
-                    Noch keine Grafiken auf dem Trikot platziert.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {config.logos.map((logo) => (
-                      <div
-                        key={logo.id}
-                        className="space-y-2.5 rounded-md border border-hairline p-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <img
-                              src={logo.assetUrl}
-                              alt=""
-                              className="h-7 w-7 rounded border border-hairline bg-surface object-contain p-0.5"
-                            />
-                            <select
-                              value={logo.zone}
-                              onChange={(e) =>
-                                updateLogo(logo.id, {
-                                  zone: e.target.value as LogoZoneId,
-                                })
-                              }
-                              className="rounded border border-hairline bg-white px-2 py-1 text-[11px] text-ink outline-none"
-                            >
-                              {ZONE_OPTIONS.map((z) => (
-                                <option key={z.id} value={z.id}>
-                                  {z.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => removeLogo(logo.id)}
-                            className="rounded p-1 text-zinc-400 hover:text-red-600"
-                            title="Entfernen"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3 text-[11px] text-zinc-500">
-                          <label className="space-y-1">
-                            <span className="flex justify-between">
-                              Größe <span className="font-mono">{logo.scale.toFixed(1)}×</span>
-                            </span>
-                            <input
-                              type="range"
-                              min={0.3}
-                              max={2.2}
-                              step={0.1}
-                              value={logo.scale}
-                              onChange={(e) =>
-                                updateLogo(logo.id, { scale: Number(e.target.value) })
-                              }
-                              className="w-full"
-                            />
-                          </label>
-                          <label className="space-y-1">
-                            <span className="flex justify-between">
-                              Rotation <span className="font-mono">{logo.rotation}°</span>
-                            </span>
-                            <input
-                              type="range"
-                              min={-180}
-                              max={180}
-                              step={5}
-                              value={logo.rotation}
-                              onChange={(e) =>
-                                updateLogo(logo.id, { rotation: Number(e.target.value) })
-                              }
-                              className="w-full"
-                            />
-                          </label>
-                          <label className="space-y-1">
-                            <span className="flex justify-between">
-                              X-Versatz{' '}
-                              <span className="font-mono">{logo.offsetX.toFixed(2)}</span>
-                            </span>
-                            <input
-                              type="range"
-                              min={-0.45}
-                              max={0.45}
-                              step={0.05}
-                              value={logo.offsetX}
-                              onChange={(e) =>
-                                updateLogo(logo.id, { offsetX: Number(e.target.value) })
-                              }
-                              className="w-full"
-                            />
-                          </label>
-                          <label className="space-y-1">
-                            <span className="flex justify-between">
-                              Y-Versatz{' '}
-                              <span className="font-mono">{logo.offsetY.toFixed(2)}</span>
-                            </span>
-                            <input
-                              type="range"
-                              min={-0.45}
-                              max={0.45}
-                              step={0.05}
-                              value={logo.offsetY}
-                              onChange={(e) =>
-                                updateLogo(logo.id, { offsetY: Number(e.target.value) })
-                              }
-                              className="w-full"
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </>
+            <AssetDropPanel
+              selectedZone={selectedZone}
+              onSelectZone={setSelectedZone}
+              bgSettings={bgSettings}
+              onChangeBgSettings={setBgSettings}
+              onImportFiles={handleImportFiles}
+              isProcessing={isProcessingAsset || uploadLogo.isPending}
+              recentPreview={recentPreview}
+              onReapplyPreview={handleReapplyPreview}
+              assets={assets}
+              onPlaceExistingAsset={(asset) =>
+                addLogo({
+                  id: crypto.randomUUID(),
+                  zone: selectedZone,
+                  assetId: asset.id,
+                  assetUrl: asset.url,
+                  name: asset.originalFilename.slice(0, 120),
+                  offsetX: 0,
+                  offsetY: 0,
+                  scale: 1,
+                  rotation: 0,
+                  opacity: 1,
+                })
+              }
+              logos={config.logos}
+              onUpdateLogo={updateLogo}
+              onRemoveLogo={removeLogo}
+              onMoveLogoLayer={moveLogoLayer}
+              onRemoveLogoBackground={handleRemoveLogoBackground}
+            />
           )}
 
           {tab === 'back' && (

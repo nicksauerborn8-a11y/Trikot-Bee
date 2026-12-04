@@ -1,14 +1,18 @@
-import crypto from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import type { CreateDesignInput, DesignDTO, UpdateDesignInput } from '@trikot-bee/shared';
 import { DomainError } from '../domain/errors.js';
-import { db } from '../infrastructure/db/index.js';
+import type { AppDb } from '../infrastructure/db/index.js';
 import { designs, templates, users } from '../infrastructure/db/schema.js';
-import { decodeAndOptimizePreview } from '../infrastructure/media/imageProcessor.js';
-import { buildMediaUrl, deleteObject, uploadObject } from '../infrastructure/storage/s3Client.js';
+import { validatePreviewDataUrl } from '../infrastructure/media/imageValidator.js';
+import {
+  buildMediaUrl,
+  deleteObject,
+  uploadObject,
+} from '../infrastructure/storage/r2Storage.js';
 
 function toDesignDTO(
   row: typeof designs.$inferSelect,
+  publicApiUrl = '',
   username?: string
 ): DesignDTO {
   return {
@@ -18,41 +22,49 @@ function toDesignDTO(
     templateId: row.templateId,
     title: row.title,
     configJson: row.configJson,
-    previewFrontUrl: buildMediaUrl(row.previewFrontKey),
-    previewBackUrl: buildMediaUrl(row.previewBackKey),
+    previewFrontUrl: buildMediaUrl(row.previewFrontKey, publicApiUrl),
+    previewBackUrl: buildMediaUrl(row.previewBackKey, publicApiUrl),
     isPublic: row.isPublic,
-    updatedAt: row.updatedAt.toISOString(),
-    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt,
+    createdAt: row.createdAt,
   };
 }
 
 async function storePreviewIfProvided(
+  bucket: R2Bucket,
   userId: string,
   side: 'front' | 'back',
   dataUrl?: string
 ): Promise<string | undefined> {
   if (!dataUrl) return undefined;
-  const webpBuffer = await decodeAndOptimizePreview(dataUrl);
-  const key = `previews/${userId}/${crypto.randomUUID()}-${side}.webp`;
-  await uploadObject({
+  const validated = validatePreviewDataUrl(dataUrl);
+  const key = `previews/${userId}/${crypto.randomUUID()}-${side}.${validated.ext}`;
+  await uploadObject(bucket, {
     key,
-    body: webpBuffer,
-    contentType: 'image/webp',
+    body: validated.bytes,
+    contentType: validated.mimeType,
   });
   return key;
 }
 
-export async function listMyDesigns(userId: string): Promise<DesignDTO[]> {
+export async function listMyDesigns(
+  db: AppDb,
+  userId: string,
+  publicApiUrl = ''
+): Promise<DesignDTO[]> {
   const rows = await db
     .select()
     .from(designs)
     .where(eq(designs.userId, userId))
     .orderBy(desc(designs.updatedAt));
 
-  return rows.map((row) => toDesignDTO(row));
+  return rows.map((row) => toDesignDTO(row, publicApiUrl));
 }
 
-export async function listPublicDesigns(): Promise<DesignDTO[]> {
+export async function listPublicDesigns(
+  db: AppDb,
+  publicApiUrl = ''
+): Promise<DesignDTO[]> {
   const rows = await db
     .select({
       design: designs,
@@ -64,12 +76,14 @@ export async function listPublicDesigns(): Promise<DesignDTO[]> {
     .orderBy(desc(designs.updatedAt))
     .limit(60);
 
-  return rows.map((r) => toDesignDTO(r.design, r.username));
+  return rows.map((r) => toDesignDTO(r.design, publicApiUrl, r.username));
 }
 
 export async function getDesignById(
+  db: AppDb,
   designId: string,
-  requesterId?: string
+  requesterId?: string,
+  publicApiUrl = ''
 ): Promise<DesignDTO> {
   const [row] = await db
     .select({
@@ -85,17 +99,19 @@ export async function getDesignById(
     throw new DomainError('DESIGN_NOT_FOUND', 404, 'Design nicht gefunden.');
   }
 
-  // Strict multi-tenant isolation: private drafts only readable by owner
   if (!row.design.isPublic && row.design.userId !== requesterId) {
     throw new DomainError('FORBIDDEN', 403, 'Zugriff auf privaten Entwurf verweigert.');
   }
 
-  return toDesignDTO(row.design, row.username);
+  return toDesignDTO(row.design, publicApiUrl, row.username);
 }
 
 export async function createDesign(
+  db: AppDb,
+  bucket: R2Bucket,
   userId: string,
-  input: CreateDesignInput
+  input: CreateDesignInput,
+  publicApiUrl = ''
 ): Promise<DesignDTO> {
   const [tpl] = await db
     .select({ id: templates.id })
@@ -108,13 +124,15 @@ export async function createDesign(
   }
 
   const [previewFrontKey, previewBackKey] = await Promise.all([
-    storePreviewIfProvided(userId, 'front', input.previewFrontDataUrl),
-    storePreviewIfProvided(userId, 'back', input.previewBackDataUrl),
+    storePreviewIfProvided(bucket, userId, 'front', input.previewFrontDataUrl),
+    storePreviewIfProvided(bucket, userId, 'back', input.previewBackDataUrl),
   ]);
 
+  const nowIso = new Date().toISOString();
   const [created] = await db
     .insert(designs)
     .values({
+      id: crypto.randomUUID(),
       userId,
       templateId: input.templateId,
       title: input.title,
@@ -122,16 +140,21 @@ export async function createDesign(
       previewFrontKey: previewFrontKey ?? null,
       previewBackKey: previewBackKey ?? null,
       isPublic: input.isPublic,
+      updatedAt: nowIso,
+      createdAt: nowIso,
     })
     .returning();
 
-  return toDesignDTO(created!);
+  return toDesignDTO(created!, publicApiUrl);
 }
 
 export async function updateDesign(
+  db: AppDb,
+  bucket: R2Bucket,
   designId: string,
   userId: string,
-  input: UpdateDesignInput
+  input: UpdateDesignInput,
+  publicApiUrl = ''
 ): Promise<DesignDTO> {
   const [existing] = await db
     .select()
@@ -147,8 +170,8 @@ export async function updateDesign(
   }
 
   const [newFrontKey, newBackKey] = await Promise.all([
-    storePreviewIfProvided(userId, 'front', input.previewFrontDataUrl),
-    storePreviewIfProvided(userId, 'back', input.previewBackDataUrl),
+    storePreviewIfProvided(bucket, userId, 'front', input.previewFrontDataUrl),
+    storePreviewIfProvided(bucket, userId, 'back', input.previewBackDataUrl),
   ]);
 
   const [updated] = await db
@@ -160,15 +183,27 @@ export async function updateDesign(
       previewFrontKey: newFrontKey ?? existing.previewFrontKey,
       previewBackKey: newBackKey ?? existing.previewBackKey,
       isPublic: input.isPublic ?? existing.isPublic,
-      updatedAt: new Date(),
+      updatedAt: new Date().toISOString(),
     })
     .where(and(eq(designs.id, designId), eq(designs.userId, userId)))
     .returning();
 
-  return toDesignDTO(updated!);
+  if (newFrontKey && existing.previewFrontKey) {
+    await deleteObject(bucket, existing.previewFrontKey).catch(() => {});
+  }
+  if (newBackKey && existing.previewBackKey) {
+    await deleteObject(bucket, existing.previewBackKey).catch(() => {});
+  }
+
+  return toDesignDTO(updated!, publicApiUrl);
 }
 
-export async function deleteDesign(designId: string, userId: string): Promise<void> {
+export async function deleteDesign(
+  db: AppDb,
+  bucket: R2Bucket,
+  designId: string,
+  userId: string
+): Promise<void> {
   const [existing] = await db
     .select()
     .from(designs)
@@ -182,9 +217,9 @@ export async function deleteDesign(designId: string, userId: string): Promise<vo
   await db.delete(designs).where(eq(designs.id, designId));
 
   if (existing.previewFrontKey) {
-    await deleteObject(existing.previewFrontKey).catch(() => {});
+    await deleteObject(bucket, existing.previewFrontKey).catch(() => {});
   }
   if (existing.previewBackKey) {
-    await deleteObject(existing.previewBackKey).catch(() => {});
+    await deleteObject(bucket, existing.previewBackKey).catch(() => {});
   }
 }

@@ -25,6 +25,7 @@ interface EditorState {
   addLogo: (logo: LogoPlacement) => void;
   updateLogo: (id: string, patch: Partial<LogoPlacement>) => void;
   removeLogo: (id: string) => void;
+  moveLogoLayer: (id: string, direction: 'up' | 'down') => void;
   undo: () => void;
   redo: () => void;
   loadDesign: (design: DesignDTO) => void;
@@ -94,6 +95,25 @@ export const useEditorStore = create<EditorState>((set) => ({
       future: [],
       isDirty: true,
     })),
+
+  moveLogoLayer: (id, direction) =>
+    set((state) => {
+      const idx = state.config.logos.findIndex((l) => l.id === id);
+      if (idx === -1) return state;
+      const targetIdx = direction === 'up' ? idx + 1 : idx - 1;
+      if (targetIdx < 0 || targetIdx >= state.config.logos.length) return state;
+
+      const logos = [...state.config.logos];
+      const [moved] = logos.splice(idx, 1);
+      logos.splice(targetIdx, 0, moved!);
+
+      return {
+        config: { ...state.config, logos },
+        past: pushHistory(state.past, state.config),
+        future: [],
+        isDirty: true,
+      };
+    }),
 
   undo: () =>
     set((state) => {

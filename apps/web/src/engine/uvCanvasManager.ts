@@ -377,12 +377,16 @@ export class UvCanvasManager {
     for (const { logo, img } of loadedLogos) {
       if (!img) continue;
       const zone = zones[logo.zone] ?? DEFAULT_UV_ZONES[logo.zone];
+      if (!zone) continue;
+      const imgW = img.naturalWidth || img.width;
+      const imgH = img.naturalHeight || img.height;
+      if (!imgW || !imgH) continue;
       const zoneCenterX = (zone.x + zone.width / 2 + logo.offsetX * zone.width) * TEXTURE_SIZE;
       const zoneCenterY = (zone.y + zone.height / 2 + logo.offsetY * zone.height) * TEXTURE_SIZE;
 
       const maxW = zone.width * TEXTURE_SIZE * logo.scale;
       const maxH = zone.height * TEXTURE_SIZE * logo.scale;
-      const fitScale = Math.min(maxW / img.width, maxH / img.height);
+      const fitScale = Math.min(maxW / imgW, maxH / imgH);
 
       const fImg = new fabric.FabricImage(img, {
         left: zoneCenterX,

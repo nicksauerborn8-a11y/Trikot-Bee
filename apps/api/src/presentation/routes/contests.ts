@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   castVoteSchema,
@@ -14,54 +14,67 @@ import {
   submitDesignToContest,
 } from '../../application/contestService.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
 
 const contestIdParams = z.object({ id: z.string().uuid() });
 
-export async function contestRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/api/v1/contests', async () => {
-    const contests = await listContests();
-    return { contests };
-  });
+export const contestRoutes = new Hono<AppEnv>();
 
-  app.get('/api/v1/contests/:id', { preHandler: optionalAuth }, async (request) => {
-    const { id } = contestIdParams.parse(request.params);
-    return getContestDetail(id, request.authUser?.sub);
-  });
+contestRoutes.get('/api/v1/contests', async (c) => {
+  const list = await listContests(c.get('db'));
+  return c.json({ contests: list }, 200);
+});
 
-  app.post(
-    '/api/v1/contests',
-    { preHandler: requireRole('MODERATOR', 'ADMIN') },
-    async (request, reply) => {
-      const input = createContestSchema.parse(request.body);
-      const contest = await createContest(request.authUser!.sub, input);
-      return reply.status(201).send({ contest });
-    }
+contestRoutes.get('/api/v1/contests/:id', optionalAuth, async (c) => {
+  const { id } = contestIdParams.parse({ id: c.req.param('id') });
+  const detail = await getContestDetail(
+    c.get('db'),
+    id,
+    c.get('authUser')?.sub,
+    c.get('config').publicApiUrl
   );
+  return c.json(detail, 200);
+});
 
-  app.post(
-    '/api/v1/contests/:id/submit',
-    { preHandler: requireAuth },
-    async (request, reply) => {
-      const { id } = contestIdParams.parse(request.params);
-      const input = submitToContestSchema.parse(request.body);
-      const submission = await submitDesignToContest(id, request.authUser!.sub, input);
-      return reply.status(201).send({ submission });
-    }
+contestRoutes.post('/api/v1/contests', requireRole('MODERATOR', 'ADMIN'), async (c) => {
+  const input = createContestSchema.parse(await c.req.json());
+  const contest = await createContest(c.get('db'), c.get('authUser')!.sub, input);
+  return c.json({ contest }, 201);
+});
+
+contestRoutes.post('/api/v1/contests/:id/submit', requireAuth, async (c) => {
+  const { id } = contestIdParams.parse({ id: c.req.param('id') });
+  const input = submitToContestSchema.parse(await c.req.json());
+  const submission = await submitDesignToContest(
+    c.get('db'),
+    c.env.MEDIA_BUCKET,
+    id,
+    c.get('authUser')!.sub,
+    input,
+    c.get('config').publicApiUrl
   );
+  return c.json({ submission }, 201);
+});
 
-  app.post(
-    '/api/v1/contests/:id/vote',
-    { preHandler: requireAuth },
-    async (request, reply) => {
-      const { id } = contestIdParams.parse(request.params);
-      const input = castVoteSchema.parse(request.body);
-      const result = await castContestVote(id, request.authUser!.sub, input);
-      return reply.status(201).send(result);
-    }
+contestRoutes.post('/api/v1/contests/:id/vote', requireAuth, async (c) => {
+  const { id } = contestIdParams.parse({ id: c.req.param('id') });
+  const input = castVoteSchema.parse(await c.req.json());
+  const result = await castContestVote(
+    c.get('db'),
+    c.env.DB,
+    id,
+    c.get('authUser')!.sub,
+    input
   );
+  return c.json(result, 201);
+});
 
-  app.get('/api/v1/contests/:id/leaderboard', async (request) => {
-    const { id } = contestIdParams.parse(request.params);
-    return getContestLeaderboard(id);
-  });
-}
+contestRoutes.get('/api/v1/contests/:id/leaderboard', async (c) => {
+  const { id } = contestIdParams.parse({ id: c.req.param('id') });
+  const leaderboard = await getContestLeaderboard(
+    c.get('db'),
+    id,
+    c.get('config').publicApiUrl
+  );
+  return c.json(leaderboard, 200);
+});

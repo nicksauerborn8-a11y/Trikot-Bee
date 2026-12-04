@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import {
   getContestPhase,
@@ -16,7 +15,7 @@ import {
   rankLeaderboard,
 } from '../domain/contestRules.js';
 import { DomainError } from '../domain/errors.js';
-import { db } from '../infrastructure/db/index.js';
+import type { AppDb } from '../infrastructure/db/index.js';
 import {
   contests,
   contestSubmissions,
@@ -26,9 +25,21 @@ import {
 } from '../infrastructure/db/schema.js';
 import {
   buildMediaUrl,
-  getObjectStream,
+  getObject,
   uploadObject,
-} from '../infrastructure/storage/s3Client.js';
+} from '../infrastructure/storage/r2Storage.js';
+
+function isUniqueConstraintError(err: unknown): boolean {
+  let current: unknown = err;
+  for (let i = 0; i < 4 && current && typeof current === 'object'; i++) {
+    const msg = (current as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.includes('UNIQUE constraint failed')) {
+      return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
 
 function toContestDTO(
   row: typeof contests.$inferSelect,
@@ -41,9 +52,9 @@ function toContestDTO(
     title: row.title,
     description: row.description,
     requiredTemplateId: row.requiredTemplateId,
-    submissionStart: row.submissionStart.toISOString(),
-    votingStart: row.votingStart.toISOString(),
-    votingEnd: row.votingEnd.toISOString(),
+    submissionStart: row.submissionStart,
+    votingStart: row.votingStart,
+    votingEnd: row.votingEnd,
     maxVotesPerUser: row.maxVotesPerUser,
     allowSelfVote: row.allowSelfVote,
     phase: getContestPhase(
@@ -58,39 +69,51 @@ function toContestDTO(
   };
 }
 
-async function cloneSnapshotObject(sourceKey: string, contestId: string, side: 'front' | 'back'): Promise<string> {
-  const frozenKey = `contests/${contestId}/frozen-${crypto.randomUUID()}-${side}.webp`;
-  const streamObj = await getObjectStream(sourceKey);
-  const chunks: Buffer[] = [];
-  for await (const chunk of streamObj.body) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+async function cloneSnapshotObject(
+  bucket: R2Bucket,
+  sourceKey: string,
+  contestId: string,
+  side: 'front' | 'back'
+): Promise<string> {
+  const sourceObj = await getObject(bucket, sourceKey);
+  if (!sourceObj) {
+    throw new DomainError(
+      'PREVIEW_REQUIRED',
+      400,
+      'Vorschaubild im Speicher nicht gefunden. Bitte Design erneut speichern.'
+    );
   }
-  await uploadObject({
+  const ext = sourceKey.endsWith('.png') ? 'png' : 'webp';
+  const frozenKey = `contests/${contestId}/frozen-${crypto.randomUUID()}-${side}.${ext}`;
+  const body = await sourceObj.arrayBuffer();
+  await uploadObject(bucket, {
     key: frozenKey,
-    body: Buffer.concat(chunks),
-    contentType: 'image/webp',
+    body,
+    contentType: sourceObj.httpMetadata?.contentType ?? (ext === 'png' ? 'image/png' : 'image/webp'),
   });
   return frozenKey;
 }
 
-export async function listContests(): Promise<ContestDTO[]> {
+export async function listContests(db: AppDb): Promise<ContestDTO[]> {
   const now = new Date();
   const rows = await db
     .select({
       contest: contests,
-      submissionCount: sql<number>`count(${contestSubmissions.id})::int`,
+      submissionCount: sql<number>`count(${contestSubmissions.id})`,
     })
     .from(contests)
     .leftJoin(contestSubmissions, eq(contestSubmissions.contestId, contests.id))
     .groupBy(contests.id)
     .orderBy(desc(contests.submissionStart));
 
-  return rows.map((r) => toContestDTO(r.contest, r.submissionCount, now));
+  return rows.map((r) => toContestDTO(r.contest, Number(r.submissionCount), now));
 }
 
 export async function getContestDetail(
+  db: AppDb,
   contestId: string,
-  requesterId?: string
+  requesterId?: string,
+  publicApiUrl = ''
 ): Promise<{
   contest: ContestDTO;
   submissions: ContestSubmissionDTO[];
@@ -147,9 +170,11 @@ export async function getContestDetail(
       sourceDesignId: r.submission.sourceDesignId,
       title: r.submission.title,
       frozenConfigJson: r.submission.frozenConfigJson,
-      frozenPreviewFrontUrl: buildMediaUrl(r.submission.frozenPreviewFrontKey) ?? '',
-      frozenPreviewBackUrl: buildMediaUrl(r.submission.frozenPreviewBackKey) ?? '',
-      submittedAt: r.submission.submittedAt.toISOString(),
+      frozenPreviewFrontUrl:
+        buildMediaUrl(r.submission.frozenPreviewFrontKey, publicApiUrl) ?? '',
+      frozenPreviewBackUrl:
+        buildMediaUrl(r.submission.frozenPreviewBackKey, publicApiUrl) ?? '',
+      submittedAt: r.submission.submittedAt,
       hasVoted: requesterId ? votedSet.has(r.submission.id) : false,
     })),
     myVotesUsed: votedSet.size,
@@ -158,19 +183,21 @@ export async function getContestDetail(
 }
 
 export async function createContest(
+  db: AppDb,
   creatorId: string,
   input: CreateContestInput
 ): Promise<ContestDTO> {
   const [created] = await db
     .insert(contests)
     .values({
+      id: crypto.randomUUID(),
       createdBy: creatorId,
       title: input.title,
       description: input.description,
       requiredTemplateId: input.requiredTemplateId ?? null,
-      submissionStart: new Date(input.submissionStart),
-      votingStart: new Date(input.votingStart),
-      votingEnd: new Date(input.votingEnd),
+      submissionStart: input.submissionStart,
+      votingStart: input.votingStart,
+      votingEnd: input.votingEnd,
       maxVotesPerUser: input.maxVotesPerUser,
       allowSelfVote: input.allowSelfVote,
     })
@@ -180,13 +207,16 @@ export async function createContest(
 }
 
 /**
- * Snapshot principle: freezes config_json and renders immutable snapshot keys in MinIO
+ * Snapshot principle: freezes config_json and clones immutable preview keys in R2
  * so later edits to the user's draft never mutate an active contest entry.
  */
 export async function submitDesignToContest(
+  db: AppDb,
+  bucket: R2Bucket,
   contestId: string,
   userId: string,
-  input: SubmitToContestInput
+  input: SubmitToContestInput,
+  publicApiUrl = ''
 ): Promise<ContestSubmissionDTO> {
   const [contest] = await db
     .select()
@@ -231,10 +261,9 @@ export async function submitDesignToContest(
     );
   }
 
-  // Clone snapshot objects to immutable contest keys
   const [frozenFrontKey, frozenBackKey] = await Promise.all([
-    cloneSnapshotObject(design.previewFrontKey, contestId, 'front'),
-    cloneSnapshotObject(design.previewBackKey, contestId, 'back'),
+    cloneSnapshotObject(bucket, design.previewFrontKey, contestId, 'front'),
+    cloneSnapshotObject(bucket, design.previewBackKey, contestId, 'back'),
   ]);
 
   const [userRow] = await db
@@ -247,6 +276,7 @@ export async function submitDesignToContest(
     const [created] = await db
       .insert(contestSubmissions)
       .values({
+        id: crypto.randomUUID(),
         contestId,
         userId,
         sourceDesignId: design.id,
@@ -254,6 +284,7 @@ export async function submitDesignToContest(
         frozenConfigJson: structuredClone(design.configJson),
         frozenPreviewFrontKey: frozenFrontKey,
         frozenPreviewBackKey: frozenBackKey,
+        submittedAt: new Date().toISOString(),
       })
       .returning();
 
@@ -265,14 +296,13 @@ export async function submitDesignToContest(
       sourceDesignId: created!.sourceDesignId,
       title: created!.title,
       frozenConfigJson: created!.frozenConfigJson,
-      frozenPreviewFrontUrl: buildMediaUrl(created!.frozenPreviewFrontKey) ?? '',
-      frozenPreviewBackUrl: buildMediaUrl(created!.frozenPreviewBackKey) ?? '',
-      submittedAt: created!.submittedAt.toISOString(),
+      frozenPreviewFrontUrl: buildMediaUrl(created!.frozenPreviewFrontKey, publicApiUrl) ?? '',
+      frozenPreviewBackUrl: buildMediaUrl(created!.frozenPreviewBackKey, publicApiUrl) ?? '',
+      submittedAt: created!.submittedAt,
       hasVoted: false,
     };
   } catch (err: unknown) {
-    const pgErr = err as { code?: string };
-    if (pgErr.code === '23505') {
+    if (isUniqueConstraintError(err)) {
       throw new DomainError(
         'ALREADY_SUBMITTED',
         409,
@@ -284,107 +314,117 @@ export async function submitDesignToContest(
 }
 
 /**
- * Race-condition-safe voting inside a PostgreSQL transaction using
- * pg_advisory_xact_lock per (contest_id, voter_id).
+ * Atomic voting in SQLite/D1 via conditional INSERT ... SELECT WHERE count < maxVotesPerUser.
  */
 export async function castContestVote(
+  db: AppDb,
+  d1: D1Database,
   contestId: string,
   voterId: string,
   input: CastVoteInput
 ): Promise<{ votesUsed: number; maxVotes: number }> {
-  return db.transaction(async (tx) => {
-    // Serialize concurrent vote requests for the same voter in the same contest
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${contestId} || ':' || ${voterId}))`
-    );
+  const [contest] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
 
-    const [contest] = await tx
-      .select()
-      .from(contests)
-      .where(eq(contests.id, contestId))
-      .limit(1);
+  if (!contest) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
 
-    if (!contest) {
-      throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
-    }
+  assertContestPhase(
+    {
+      submissionStart: contest.submissionStart,
+      votingStart: contest.votingStart,
+      votingEnd: contest.votingEnd,
+    },
+    'VOTING'
+  );
 
-    assertContestPhase(
-      {
-        submissionStart: contest.submissionStart,
-        votingStart: contest.votingStart,
-        votingEnd: contest.votingEnd,
-      },
-      'VOTING'
-    );
-
-    const [submission] = await tx
-      .select()
-      .from(contestSubmissions)
-      .where(
-        and(
-          eq(contestSubmissions.id, input.submissionId),
-          eq(contestSubmissions.contestId, contestId)
-        )
+  const [submission] = await db
+    .select()
+    .from(contestSubmissions)
+    .where(
+      and(
+        eq(contestSubmissions.id, input.submissionId),
+        eq(contestSubmissions.contestId, contestId)
       )
-      .limit(1);
+    )
+    .limit(1);
 
-    if (!submission) {
-      throw new DomainError('SUBMISSION_NOT_FOUND', 404, 'Einreichung nicht gefunden.');
-    }
+  if (!submission) {
+    throw new DomainError('SUBMISSION_NOT_FOUND', 404, 'Einreichung nicht gefunden.');
+  }
 
-    assertCanVoteOnSubmission({
-      allowSelfVote: contest.allowSelfVote,
-      submissionOwnerId: submission.userId,
-      voterId,
-    });
-
-    const [countRow] = await tx
-      .select({ count: sql<number>`count(*)::int` })
-      .from(contestVotes)
-      .where(
-        and(
-          eq(contestVotes.contestId, contestId),
-          eq(contestVotes.voterId, voterId)
-        )
-      );
-
-    const currentVotes = countRow?.count ?? 0;
-    if (currentVotes >= contest.maxVotesPerUser) {
-      throw new DomainError(
-        'VOTE_LIMIT_EXCEEDED',
-        409,
-        `Maximale Stimmenanzahl (${contest.maxVotesPerUser}) für diesen Wettbewerb erreicht.`
-      );
-    }
-
-    try {
-      await tx.insert(contestVotes).values({
-        contestId,
-        submissionId: input.submissionId,
-        voterId,
-        weight: input.weight,
-      });
-    } catch (err: unknown) {
-      const pgErr = err as { code?: string };
-      if (pgErr.code === '23505') {
-        throw new DomainError(
-          'DUPLICATE_VOTE',
-          409,
-          'Du hast für dieses Trikot bereits abgestimmt.'
-        );
-      }
-      throw err;
-    }
-
-    return {
-      votesUsed: currentVotes + 1,
-      maxVotes: contest.maxVotesPerUser,
-    };
+  assertCanVoteOnSubmission({
+    allowSelfVote: contest.allowSelfVote,
+    submissionOwnerId: submission.userId,
+    voterId,
   });
+
+  const voteId = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+
+  let changes = 0;
+  try {
+    const insertRes = await d1
+      .prepare(
+        `INSERT INTO contest_votes (id, contest_id, submission_id, voter_id, weight, created_at)
+         SELECT ?, ?, ?, ?, ?, ?
+         WHERE (
+           SELECT COUNT(*) FROM contest_votes
+           WHERE contest_id = ? AND voter_id = ?
+         ) < ?`
+      )
+      .bind(
+        voteId,
+        contestId,
+        input.submissionId,
+        voterId,
+        input.weight,
+        createdAt,
+        contestId,
+        voterId,
+        contest.maxVotesPerUser
+      )
+      .run();
+
+    changes = Number(insertRes.meta?.changes ?? 0);
+  } catch (err: unknown) {
+    if (isUniqueConstraintError(err)) {
+      throw new DomainError(
+        'DUPLICATE_VOTE',
+        409,
+        'Du hast für dieses Trikot bereits abgestimmt.'
+      );
+    }
+    throw err;
+  }
+
+  if (changes === 0) {
+    throw new DomainError(
+      'VOTE_LIMIT_EXCEEDED',
+      409,
+      `Maximale Stimmenanzahl (${contest.maxVotesPerUser}) für diesen Wettbewerb erreicht.`
+    );
+  }
+
+  const countRow = await d1
+    .prepare('SELECT COUNT(*) AS count FROM contest_votes WHERE contest_id = ? AND voter_id = ?')
+    .bind(contestId, voterId)
+    .first<{ count: number }>();
+
+  return {
+    votesUsed: Number(countRow?.count ?? 1),
+    maxVotes: contest.maxVotesPerUser,
+  };
 }
 
 export async function getContestLeaderboard(
-  contestId: string
+  db: AppDb,
+  contestId: string,
+  publicApiUrl = ''
 ): Promise<{
   phase: ContestDTO['phase'];
   entries: LeaderboardEntryDTO[];
@@ -414,8 +454,8 @@ export async function getContestLeaderboard(
       frozenPreviewFrontKey: contestSubmissions.frozenPreviewFrontKey,
       frozenPreviewBackKey: contestSubmissions.frozenPreviewBackKey,
       submittedAt: contestSubmissions.submittedAt,
-      totalPoints: sql<number>`coalesce(sum(${contestVotes.weight}), 0)::int`,
-      voteCount: sql<number>`count(${contestVotes.id})::int`,
+      totalPoints: sql<number>`coalesce(sum(${contestVotes.weight}), 0)`,
+      voteCount: sql<number>`count(${contestVotes.id})`,
     })
     .from(contestSubmissions)
     .innerJoin(users, eq(contestSubmissions.userId, users.id))
@@ -429,11 +469,11 @@ export async function getContestLeaderboard(
       userId: r.userId,
       username: r.username,
       title: r.title,
-      frozenPreviewFrontUrl: buildMediaUrl(r.frozenPreviewFrontKey) ?? '',
-      frozenPreviewBackUrl: buildMediaUrl(r.frozenPreviewBackKey) ?? '',
-      totalPoints: r.totalPoints,
-      voteCount: r.voteCount,
-      submittedAt: r.submittedAt.toISOString(),
+      frozenPreviewFrontUrl: buildMediaUrl(r.frozenPreviewFrontKey, publicApiUrl) ?? '',
+      frozenPreviewBackUrl: buildMediaUrl(r.frozenPreviewBackKey, publicApiUrl) ?? '',
+      totalPoints: Number(r.totalPoints),
+      voteCount: Number(r.voteCount),
+      submittedAt: r.submittedAt,
     }))
   );
 

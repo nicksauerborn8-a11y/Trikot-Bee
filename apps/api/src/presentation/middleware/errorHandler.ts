@@ -1,50 +1,57 @@
-import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
+import type { Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ZodError } from 'zod';
 import { DomainError } from '../../domain/errors.js';
+import type { AppEnv } from '../types.js';
 
-export function errorHandler(
-  error: FastifyError | Error,
-  request: FastifyRequest,
-  reply: FastifyReply
-): void {
-  if (error instanceof DomainError) {
-    reply.status(error.statusCode).send({
-      error: {
-        code: error.code,
-        message: error.message,
-        details: error.details,
+export function errorHandler(err: Error, c: Context<AppEnv>): Response {
+  if (err instanceof DomainError) {
+    return c.json(
+      {
+        error: {
+          code: err.code,
+          message: err.message,
+          details: err.details,
+        },
       },
-    });
-    return;
+      err.statusCode as ContentfulStatusCode
+    );
   }
 
-  if (error instanceof ZodError) {
-    reply.status(400).send({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Ungültige Eingabedaten.',
-        details: error.flatten(),
+  if (err instanceof ZodError) {
+    return c.json(
+      {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Ungültige Eingabedaten.',
+          details: err.flatten(),
+        },
       },
-    });
-    return;
+      400
+    );
   }
 
-  const fastifyErr = error as FastifyError;
-  if (fastifyErr.statusCode && fastifyErr.statusCode >= 400 && fastifyErr.statusCode < 500) {
-    reply.status(fastifyErr.statusCode).send({
-      error: {
-        code: fastifyErr.code ?? 'BAD_REQUEST',
-        message: fastifyErr.message,
+  if (err instanceof HTTPException) {
+    return c.json(
+      {
+        error: {
+          code: 'BAD_REQUEST',
+          message: err.message,
+        },
       },
-    });
-    return;
+      err.status
+    );
   }
 
-  request.log.error(error);
-  reply.status(500).send({
-    error: {
-      code: 'INTERNAL_SERVER_ERROR',
-      message: 'Ein unerwarteter Serverfehler ist aufgetreten.',
+  console.error('[api] Unhandled error:', err);
+  return c.json(
+    {
+      error: {
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Ein unerwarteter Serverfehler ist aufgetreten.',
+      },
     },
-  });
+    500
+  );
 }
