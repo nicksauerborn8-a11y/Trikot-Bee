@@ -28,9 +28,11 @@ export type PatternType = z.infer<typeof patternTypeSchema>;
 export const logoZoneIdSchema = z.enum([
   'chest_left',
   'chest_center',
+  'chest_right',
   'sleeve_left',
   'sleeve_right',
   'neck_back',
+  'back_lower',
 ]);
 export type LogoZoneId = z.infer<typeof logoZoneIdSchema>;
 
@@ -48,8 +50,10 @@ export const logoPlacementSchema = z.object({
   zone: logoZoneIdSchema,
   assetId: z.string().uuid().optional(),
   assetUrl: z.string().min(1).max(2048),
-  offsetX: z.number().min(-0.5).max(0.5).default(0),
-  offsetY: z.number().min(-0.5).max(0.5).default(0),
+  name: z.string().max(120).optional(),
+  backgroundRemoved: z.boolean().optional(),
+  offsetX: z.number().min(-1).max(1).default(0),
+  offsetY: z.number().min(-1).max(1).default(0),
   scale: z.number().min(0.2).max(2.5).default(1),
   rotation: z.number().min(-180).max(180).default(0),
   opacity: z.number().min(0.1).max(1).default(1),
@@ -121,6 +125,13 @@ export const DEFAULT_UV_ZONES: UvZones = {
     height: 0.12,
     label: 'Brust Mitte',
   },
+  chest_right: {
+    x: 0.145,
+    y: 0.24,
+    width: 0.085,
+    height: 0.085,
+    label: 'Brust rechts',
+  },
   sleeve_left: {
     x: 0.11,
     y: 0.77,
@@ -141,6 +152,13 @@ export const DEFAULT_UV_ZONES: UvZones = {
     width: 0.1,
     height: 0.06,
     label: 'Nacken',
+  },
+  back_lower: {
+    x: 0.64,
+    y: 0.55,
+    width: 0.22,
+    height: 0.10,
+    label: 'Rücken unten',
   },
 };
 
