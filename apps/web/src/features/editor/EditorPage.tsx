@@ -1,0 +1,987 @@
+import {
+  Camera,
+  Check,
+  Globe,
+  Lock,
+  Plus,
+  Redo2,
+  RotateCcw,
+  Save,
+  Trash2,
+  Undo2,
+  Upload,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  DEFAULT_UV_ZONES,
+  type FontFamily,
+  type JerseyCut,
+  type LogoZoneId,
+  type PatternType,
+} from '@trikot-bee/shared';
+import {
+  useCreateDesignMutation,
+  useTemplates,
+  useUpdateDesignMutation,
+  useUploadLogoMutation,
+  useUserAssets,
+} from '../../api/hooks';
+import {
+  ThreeJerseyViewport,
+  type CameraViewPreset,
+  type ThreeJerseyViewportHandle,
+} from '../../engine/ThreeJerseyViewport';
+import { useAuthStore } from '../../stores/authStore';
+import { useEditorStore } from '../../stores/editorStore';
+import { ColorSwatchPicker } from './ColorSwatchPicker';
+
+type InspectorTab = 'cut' | 'colors' | 'logos' | 'back';
+
+const CUT_OPTIONS: Array<{ id: JerseyCut; label: string; desc: string }> = [
+  { id: 'set-in', label: 'Set-In', desc: 'Klassische Schulternaht' },
+  { id: 'raglan', label: 'Raglan', desc: 'Kontrast-Ärmelansatz' },
+  { id: 'polo', label: 'Polo', desc: 'Strukturierter Kragen' },
+  { id: 'v-neck', label: 'V-Ausschnitt', desc: 'Moderner V-Kragen' },
+  { id: 'long-sleeve', label: 'Langarm', desc: 'Winter / Auswärts' },
+];
+
+const PATTERN_OPTIONS: Array<{ id: PatternType; label: string }> = [
+  { id: 'solid', label: 'Pur' },
+  { id: 'vertical-stripes', label: 'Streifen' },
+  { id: 'hoops', label: 'Querstreifen' },
+  { id: 'sash', label: 'Schärpe' },
+  { id: 'gradient', label: 'Verlauf' },
+  { id: 'chevron', label: 'Chevron' },
+  { id: 'honeycomb', label: 'Wabe (BEE)' },
+  { id: 'half-and-half', label: 'Geteilt' },
+];
+
+const FONT_OPTIONS: FontFamily[] = [
+  'Oswald',
+  'Bebas Neue',
+  'Space Grotesk',
+  'Inter',
+  'JetBrains Mono',
+];
+
+const ZONE_OPTIONS: Array<{ id: LogoZoneId; label: string }> = [
+  { id: 'chest_left', label: 'Brust links' },
+  { id: 'chest_center', label: 'Brust Mitte' },
+  { id: 'sleeve_left', label: 'Ärmel links' },
+  { id: 'sleeve_right', label: 'Ärmel rechts' },
+  { id: 'neck_back', label: 'Nacken' },
+];
+
+export function EditorPage() {
+  const viewportRef = useRef<ThreeJerseyViewportHandle | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [tab, setTab] = useState<InspectorTab>('cut');
+  const [cameraView, setCameraView] = useState<CameraViewPreset>('front');
+  const [selectedZone, setSelectedZone] = useState<LogoZoneId>('chest_left');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const user = useAuthStore((s) => s.user);
+  const openAuthModal = useAuthStore((s) => s.openAuthModal);
+
+  const {
+    designId,
+    templateId,
+    title,
+    isPublic,
+    config,
+    past,
+    future,
+    isDirty,
+    setTemplateId,
+    setTitle,
+    setIsPublic,
+    updateConfig,
+    addLogo,
+    updateLogo,
+    removeLogo,
+    undo,
+    redo,
+    resetDesign,
+    markSaved,
+  } = useEditorStore();
+
+  const { data: templates = [] } = useTemplates();
+  const { data: assets = [] } = useUserAssets(Boolean(user));
+  const uploadLogo = useUploadLogoMutation();
+  const createDesign = useCreateDesignMutation();
+  const updateDesign = useUpdateDesignMutation();
+
+  // Bind default template automatically once loaded
+  useEffect(() => {
+    if (!templateId && templates.length > 0 && templates[0]) {
+      setTemplateId(templates[0].id);
+    }
+  }, [templateId, templates, setTemplateId]);
+
+  const activeTemplate = templates.find((t) => t.id === templateId) ?? templates[0];
+
+  const flashStatus = (msg: string) => {
+    setStatusMessage(msg);
+    window.setTimeout(() => setStatusMessage(null), 2800);
+  };
+
+  const handleCameraPreset = (preset: CameraViewPreset) => {
+    setCameraView(preset);
+    viewportRef.current?.setCameraView(preset);
+  };
+
+  const handleSelectCut = (cut: JerseyCut) => {
+    const matchingTemplate = templates.find((t) => t.cut === cut);
+    if (matchingTemplate) {
+      setTemplateId(matchingTemplate.id);
+    }
+    updateConfig((prev) => ({ ...prev, cut }));
+  };
+
+  const handleLogoFileChange = async (file: File | undefined) => {
+    if (!file) return;
+
+    if (user) {
+      try {
+        const asset = await uploadLogo.mutateAsync(file);
+        addLogo({
+          id: crypto.randomUUID(),
+          zone: selectedZone,
+          assetId: asset.id,
+          assetUrl: asset.url,
+          offsetX: 0,
+          offsetY: 0,
+          scale: 1,
+          rotation: 0,
+          opacity: 1,
+        });
+        flashStatus('Logo hochgeladen & bereinigt');
+      } catch (err) {
+        flashStatus((err as Error).message);
+      }
+      return;
+    }
+
+    // Local preview mode for guests before signing in
+    if (file.size > 2 * 1024 * 1024) {
+      flashStatus('Maximal 2 MB erlaubt');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        addLogo({
+          id: crypto.randomUUID(),
+          zone: selectedZone,
+          assetUrl: reader.result,
+          offsetX: 0,
+          offsetY: 0,
+          scale: 1,
+          rotation: 0,
+          opacity: 1,
+        });
+        flashStatus('Lokale Vorschau hinzugefügt');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleExportSnapshot = async () => {
+    if (!viewportRef.current) return;
+    try {
+      const { frontDataUrl, backDataUrl } = await viewportRef.current.captureSnapshots();
+      const download = (url: string, suffix: string) => {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${title.toLowerCase().replace(/\s+/g, '-') || 'trikot'}-${suffix}.webp`;
+        a.click();
+      };
+      download(frontDataUrl, 'front');
+      download(backDataUrl, 'back');
+      flashStatus('Vorne & Hinten als WebP exportiert');
+    } catch {
+      flashStatus('Snapshot fehlgeschlagen');
+    }
+  };
+
+  const handleSave = async () => {
+    if (!user) {
+      openAuthModal();
+      return;
+    }
+    if (!activeTemplate) {
+      flashStatus('Kein aktives Template verfügbar');
+      return;
+    }
+    if (!viewportRef.current) return;
+
+    try {
+      const { frontDataUrl, backDataUrl } = await viewportRef.current.captureSnapshots();
+      if (designId) {
+        const { design } = await updateDesign.mutateAsync({
+          id: designId,
+          input: {
+            templateId: activeTemplate.id,
+            title: title.trim() || 'Unbenanntes Trikot',
+            configJson: config,
+            previewFrontDataUrl: frontDataUrl,
+            previewBackDataUrl: backDataUrl,
+            isPublic,
+          },
+        });
+        markSaved(design);
+      } else {
+        const { design } = await createDesign.mutateAsync({
+          templateId: activeTemplate.id,
+          title: title.trim() || 'Unbenanntes Trikot',
+          configJson: config,
+          previewFrontDataUrl: frontDataUrl,
+          previewBackDataUrl: backDataUrl,
+          isPublic,
+        });
+        markSaved(design);
+      }
+      flashStatus('Entwurf gespeichert');
+    } catch (err) {
+      flashStatus((err as Error).message);
+    }
+  };
+
+  const isSaving = createDesign.isPending || updateDesign.isPending;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      {/* Left/Center: Minimalist 3D Studio Canvas */}
+      <section className="relative min-h-[420px] flex-1 bg-surface">
+        <ThreeJerseyViewport
+          ref={viewportRef}
+          config={config}
+          uvZones={activeTemplate?.uvZones ?? DEFAULT_UV_ZONES}
+          meshUrl={activeTemplate?.meshUrl}
+        />
+
+        {/* Floating top-left: Title + Undo/Redo */}
+        <div className="pointer-events-none absolute left-4 top-4 right-4 flex items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-md border border-hairline bg-white/90 px-3 py-1.5 backdrop-blur-sm">
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={100}
+              aria-label="Entwurfstitel"
+              className="w-40 bg-transparent text-xs font-medium text-ink outline-none sm:w-52"
+              placeholder="Entwurfstitel…"
+            />
+            {isDirty && (
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-bee"
+                title="Ungespeicherte Änderungen"
+              />
+            )}
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-hairline bg-white/90 p-1 backdrop-blur-sm">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={past.length === 0}
+              title="Rückgängig"
+              className="rounded p-1.5 text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-ink disabled:opacity-30"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={future.length === 0}
+              title="Wiederholen"
+              className="rounded p-1.5 text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-ink disabled:opacity-30"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+            <div className="mx-0.5 h-4 w-px bg-hairline" />
+            <button
+              type="button"
+              onClick={() => resetDesign(activeTemplate?.id)}
+              title="Zurücksetzen"
+              className="rounded p-1.5 text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-ink"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Floating bottom-center: Standardized Camera Angles */}
+        <div className="pointer-events-none absolute bottom-5 left-0 right-0 flex flex-col items-center gap-2">
+          {statusMessage && (
+            <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-hairline bg-white px-3.5 py-1 text-[11px] font-medium text-ink shadow-sm">
+              <Check className="h-3 w-3 text-bee" />
+              {statusMessage}
+            </div>
+          )}
+
+          <div className="pointer-events-auto inline-flex items-center rounded-full border border-hairline bg-white/95 p-1 backdrop-blur-sm">
+            {(
+              [
+                { id: 'front', label: 'Vorne' },
+                { id: 'three-quarter', label: '3/4' },
+                { id: 'back', label: 'Hinten' },
+              ] as const
+            ).map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => handleCameraPreset(v.id)}
+                className={`rounded-full px-3.5 py-1 text-[11px] font-medium transition-colors ${
+                  cameraView === v.id
+                    ? 'bg-ink text-white'
+                    : 'text-zinc-500 hover:text-ink'
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Right: Minimalist Inspector Panel */}
+      <aside className="flex w-full shrink-0 flex-col border-t border-hairline bg-white lg:w-[348px] lg:border-l lg:border-t-0">
+        {/* Inspector Tabs */}
+        <div className="grid grid-cols-4 border-b border-hairline text-xs">
+          {(
+            [
+              { id: 'cut', label: 'Schnitt' },
+              { id: 'colors', label: 'Farben' },
+              { id: 'logos', label: 'Logos' },
+              { id: 'back', label: 'Rücken' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`border-b-2 py-3 text-[11px] font-medium tracking-wide transition-colors ${
+                tab === item.id
+                  ? 'border-ink text-ink'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-700'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Inspector Scroll Area */}
+        <div className="flex-1 space-y-6 overflow-y-auto p-5">
+          {tab === 'cut' && (
+            <>
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  Trikot-Schnitt
+                </p>
+                <div className="space-y-1.5">
+                  {CUT_OPTIONS.map((opt) => {
+                    const active = config.cut === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectCut(opt.id)}
+                        className={`flex w-full items-center justify-between rounded-md border px-3 py-2.5 text-left transition-colors ${
+                          active
+                            ? 'border-ink bg-zinc-50'
+                            : 'border-hairline hover:border-zinc-300'
+                        }`}
+                      >
+                        <div>
+                          <div className="text-xs font-medium text-ink">
+                            {opt.label}
+                          </div>
+                          <div className="text-[11px] text-zinc-500">
+                            {opt.desc}
+                          </div>
+                        </div>
+                        {active && <span className="h-2 w-2 rounded-full bg-ink" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  Material-Finish (PBR)
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: 'matte', label: 'Matt' },
+                      { id: 'satin', label: 'Satin' },
+                      { id: 'pro-mesh', label: 'Pro-Mesh' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() =>
+                        updateConfig((prev) => ({ ...prev, fabricFinish: f.id }))
+                      }
+                      className={`rounded-md border py-2 text-xs font-medium transition-colors ${
+                        config.fabricFinish === f.id
+                          ? 'border-ink bg-ink text-white'
+                          : 'border-hairline text-zinc-600 hover:border-zinc-400'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === 'colors' && (
+            <>
+              <div className="space-y-4">
+                <ColorSwatchPicker
+                  label="Basisfarbe"
+                  value={config.baseColor}
+                  onChange={(baseColor) =>
+                    updateConfig((prev) => ({
+                      ...prev,
+                      baseColor,
+                      sleeveColor:
+                        prev.sleeveColor === prev.baseColor
+                          ? baseColor
+                          : prev.sleeveColor,
+                    }))
+                  }
+                />
+                <ColorSwatchPicker
+                  label="Akzentfarbe"
+                  value={config.accentColor}
+                  onChange={(accentColor) =>
+                    updateConfig((prev) => ({ ...prev, accentColor }))
+                  }
+                />
+                <ColorSwatchPicker
+                  label="Zweitakzent"
+                  value={config.secondaryAccentColor}
+                  onChange={(secondaryAccentColor) =>
+                    updateConfig((prev) => ({ ...prev, secondaryAccentColor }))
+                  }
+                />
+                <ColorSwatchPicker
+                  label="Ärmelfarbe"
+                  value={config.sleeveColor}
+                  onChange={(sleeveColor) =>
+                    updateConfig((prev) => ({ ...prev, sleeveColor }))
+                  }
+                />
+                <ColorSwatchPicker
+                  label="Kragen"
+                  value={config.collarColor}
+                  onChange={(collarColor) =>
+                    updateConfig((prev) => ({ ...prev, collarColor }))
+                  }
+                />
+                <ColorSwatchPicker
+                  label="Ärmelabschluss"
+                  value={config.cuffColor}
+                  onChange={(cuffColor) =>
+                    updateConfig((prev) => ({ ...prev, cuffColor }))
+                  }
+                />
+              </div>
+
+              <div className="space-y-2.5 border-t border-hairline pt-5">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  Muster-Overlay
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PATTERN_OPTIONS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() =>
+                        updateConfig((prev) => ({ ...prev, pattern: p.id }))
+                      }
+                      className={`rounded-md border px-2.5 py-2 text-xs font-medium transition-colors ${
+                        config.pattern === p.id
+                          ? 'border-ink bg-ink text-white'
+                          : 'border-hairline text-zinc-600 hover:border-zinc-400'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                {config.pattern !== 'solid' && (
+                  <div className="space-y-3 pt-2">
+                    <div>
+                      <div className="mb-1 flex justify-between text-[11px] text-zinc-500">
+                        <span>Skalierung</span>
+                        <span className="font-mono">
+                          {config.patternScale.toFixed(1)}×
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={2.2}
+                        step={0.1}
+                        value={config.patternScale}
+                        onChange={(e) =>
+                          updateConfig((prev) => ({
+                            ...prev,
+                            patternScale: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="mb-1 flex justify-between text-[11px] text-zinc-500">
+                        <span>Deckkraft</span>
+                        <span className="font-mono">
+                          {Math.round(config.patternOpacity * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        value={config.patternOpacity}
+                        onChange={(e) =>
+                          updateConfig((prev) => ({
+                            ...prev,
+                            patternOpacity: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {tab === 'logos' && (
+            <>
+              <div className="space-y-3">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  Zielzone
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ZONE_OPTIONS.map((z) => (
+                    <button
+                      key={z.id}
+                      type="button"
+                      onClick={() => setSelectedZone(z.id)}
+                      className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                        selectedZone === z.id
+                          ? 'border-ink bg-ink text-white'
+                          : 'border-hairline text-zinc-600 hover:border-zinc-400'
+                      }`}
+                    >
+                      {z.label}
+                    </button>
+                  ))}
+                </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/webp,image/jpeg,image/svg+xml"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleLogoFileChange(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={uploadLogo.isPending}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-zinc-300 py-3 text-xs font-medium text-zinc-700 transition-colors hover:border-ink hover:text-ink"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  {uploadLogo.isPending
+                    ? 'Wird bereinigt…'
+                    : 'Logo hochladen (PNG, WebP, SVG · max. 2 MB)'}
+                </button>
+              </div>
+
+              {/* Previously uploaded assets */}
+              {assets.length > 0 && (
+                <div className="space-y-2 border-t border-hairline pt-4">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                    Meine Logos
+                  </p>
+                  <div className="grid grid-cols-4 gap-2">
+                    {assets.map((asset) => (
+                      <button
+                        key={asset.id}
+                        type="button"
+                        onClick={() =>
+                          addLogo({
+                            id: crypto.randomUUID(),
+                            zone: selectedZone,
+                            assetId: asset.id,
+                            assetUrl: asset.url,
+                            offsetX: 0,
+                            offsetY: 0,
+                            scale: 1,
+                            rotation: 0,
+                            opacity: 1,
+                          })
+                        }
+                        title={`Auf ${selectedZone} platzieren`}
+                        className="group relative flex aspect-square items-center justify-center rounded border border-hairline bg-surface p-1.5 hover:border-ink"
+                      >
+                        <img
+                          src={asset.url}
+                          alt={asset.originalFilename}
+                          className="max-h-full max-w-full object-contain"
+                        />
+                        <Plus className="absolute right-1 top-1 h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Active placed logos */}
+              <div className="space-y-3 border-t border-hairline pt-4">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  Platzierte Logos ({config.logos.length})
+                </p>
+
+                {config.logos.length === 0 ? (
+                  <p className="text-xs text-zinc-400">
+                    Noch keine Grafiken auf dem Trikot platziert.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {config.logos.map((logo) => (
+                      <div
+                        key={logo.id}
+                        className="space-y-2.5 rounded-md border border-hairline p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <img
+                              src={logo.assetUrl}
+                              alt=""
+                              className="h-7 w-7 rounded border border-hairline bg-surface object-contain p-0.5"
+                            />
+                            <select
+                              value={logo.zone}
+                              onChange={(e) =>
+                                updateLogo(logo.id, {
+                                  zone: e.target.value as LogoZoneId,
+                                })
+                              }
+                              className="rounded border border-hairline bg-white px-2 py-1 text-[11px] text-ink outline-none"
+                            >
+                              {ZONE_OPTIONS.map((z) => (
+                                <option key={z.id} value={z.id}>
+                                  {z.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeLogo(logo.id)}
+                            className="rounded p-1 text-zinc-400 hover:text-red-600"
+                            title="Entfernen"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 text-[11px] text-zinc-500">
+                          <label className="space-y-1">
+                            <span className="flex justify-between">
+                              Größe <span className="font-mono">{logo.scale.toFixed(1)}×</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0.3}
+                              max={2.2}
+                              step={0.1}
+                              value={logo.scale}
+                              onChange={(e) =>
+                                updateLogo(logo.id, { scale: Number(e.target.value) })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="flex justify-between">
+                              Rotation <span className="font-mono">{logo.rotation}°</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-180}
+                              max={180}
+                              step={5}
+                              value={logo.rotation}
+                              onChange={(e) =>
+                                updateLogo(logo.id, { rotation: Number(e.target.value) })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="flex justify-between">
+                              X-Versatz{' '}
+                              <span className="font-mono">{logo.offsetX.toFixed(2)}</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-0.45}
+                              max={0.45}
+                              step={0.05}
+                              value={logo.offsetX}
+                              onChange={(e) =>
+                                updateLogo(logo.id, { offsetX: Number(e.target.value) })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="flex justify-between">
+                              Y-Versatz{' '}
+                              <span className="font-mono">{logo.offsetY.toFixed(2)}</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-0.45}
+                              max={0.45}
+                              step={0.05}
+                              value={logo.offsetY}
+                              onChange={(e) =>
+                                updateLogo(logo.id, { offsetY: Number(e.target.value) })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {tab === 'back' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  Rückenflock
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleCameraPreset('back')}
+                  className="text-[11px] text-zinc-500 underline underline-offset-2 hover:text-ink"
+                >
+                  Rückansicht zeigen
+                </button>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                  Spielername
+                </label>
+                <input
+                  type="text"
+                  maxLength={18}
+                  value={config.back.playerName}
+                  onChange={(e) =>
+                    updateConfig((prev) => ({
+                      ...prev,
+                      back: { ...prev.back, playerName: e.target.value },
+                    }))
+                  }
+                  placeholder="NAME"
+                  className="w-full rounded-md border border-hairline px-3 py-2 text-xs uppercase text-ink outline-none focus:border-ink"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                    Nummer
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={2}
+                    value={config.back.playerNumber}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                      updateConfig((prev) => ({
+                        ...prev,
+                        back: { ...prev.back, playerNumber: digits },
+                      }));
+                    }}
+                    placeholder="10"
+                    className="w-full rounded-md border border-hairline px-3 py-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                    Schriftart
+                  </label>
+                  <select
+                    value={config.back.fontFamily}
+                    onChange={(e) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        back: {
+                          ...prev.back,
+                          fontFamily: e.target.value as FontFamily,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-md border border-hairline bg-white px-2.5 py-2 text-xs text-ink outline-none focus:border-ink"
+                  >
+                    {FONT_OPTIONS.map((font) => (
+                      <option key={font} value={font}>
+                        {font}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <ColorSwatchPicker
+                label="Schriftfarbe"
+                value={config.back.textColor}
+                onChange={(textColor) =>
+                  updateConfig((prev) => ({
+                    ...prev,
+                    back: { ...prev.back, textColor },
+                  }))
+                }
+              />
+
+              <ColorSwatchPicker
+                label="Konturfarbe"
+                value={config.back.strokeColor}
+                onChange={(strokeColor) =>
+                  updateConfig((prev) => ({
+                    ...prev,
+                    back: { ...prev.back, strokeColor },
+                  }))
+                }
+              />
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <label className="space-y-1 text-[11px] text-zinc-500">
+                  <span className="flex justify-between">
+                    Kontur <span className="font-mono">{config.back.strokeWidth}px</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={6}
+                    step={1}
+                    value={config.back.strokeWidth}
+                    onChange={(e) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        back: { ...prev.back, strokeWidth: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full"
+                  />
+                </label>
+
+                <label className="space-y-1 text-[11px] text-zinc-500">
+                  <span className="flex justify-between">
+                    Größe{' '}
+                    <span className="font-mono">
+                      {config.back.numberScale.toFixed(1)}×
+                    </span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.7}
+                    max={1.3}
+                    step={0.1}
+                    value={config.back.numberScale}
+                    onChange={(e) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        back: { ...prev.back, numberScale: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Sticky Minimal Footer Actions */}
+        <div className="space-y-2.5 border-t border-hairline bg-white p-4">
+          <div className="flex items-center justify-between text-xs">
+            <button
+              type="button"
+              onClick={() => setIsPublic(!isPublic)}
+              className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600 hover:text-ink"
+            >
+              {isPublic ? (
+                <>
+                  <Globe className="h-3.5 w-3.5 text-bee" />
+                  <span>Öffentlich sichtbar</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5 text-zinc-400" />
+                  <span>Privater Entwurf</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportSnapshot}
+              className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-ink"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              WebP Export
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={handleSave}
+            className="flex w-full items-center justify-center gap-2 rounded-md bg-ink py-2.5 text-xs font-medium text-white transition-opacity hover:opacity-85 disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {isSaving
+              ? 'Speichert Snapshot…'
+              : user
+                ? designId
+                  ? 'Änderungen speichern'
+                  : 'Entwurf speichern'
+                : 'Anmelden & Speichern'}
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}

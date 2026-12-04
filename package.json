@@ -1,0 +1,23 @@
+{
+  "name": "trikot-bee",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted 3D jersey configurator and design contest platform",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @trikot-bee/shared --filter @trikot-bee/api --filter @trikot-bee/web dev",
+    "dev:api": "pnpm --filter @trikot-bee/api dev",
+    "dev:web": "pnpm --filter @trikot-bee/web dev",
+    "build": "pnpm --filter @trikot-bee/shared build && pnpm --filter @trikot-bee/api build && pnpm --filter @trikot-bee/web build",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @trikot-bee/api db:migrate",
+    "db:seed": "pnpm --filter @trikot-bee/api db:seed",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

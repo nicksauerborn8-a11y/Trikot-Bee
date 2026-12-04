@@ -1,0 +1,154 @@
+import { create } from 'zustand';
+import {
+  DEFAULT_DESIGN_CONFIG,
+  type DesignConfig,
+  type DesignDTO,
+  type LogoPlacement,
+} from '@trikot-bee/shared';
+
+const MAX_HISTORY = 40;
+
+interface EditorState {
+  designId: string | null;
+  templateId: string | null;
+  title: string;
+  isPublic: boolean;
+  config: DesignConfig;
+  past: DesignConfig[];
+  future: DesignConfig[];
+  isDirty: boolean;
+
+  setTemplateId: (templateId: string) => void;
+  setTitle: (title: string) => void;
+  setIsPublic: (isPublic: boolean) => void;
+  updateConfig: (updater: (prev: DesignConfig) => DesignConfig) => void;
+  addLogo: (logo: LogoPlacement) => void;
+  updateLogo: (id: string, patch: Partial<LogoPlacement>) => void;
+  removeLogo: (id: string) => void;
+  undo: () => void;
+  redo: () => void;
+  loadDesign: (design: DesignDTO) => void;
+  resetDesign: (templateId?: string | null) => void;
+  markSaved: (design: DesignDTO) => void;
+}
+
+function pushHistory(past: DesignConfig[], current: DesignConfig): DesignConfig[] {
+  const next = [...past, structuredClone(current)];
+  return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next;
+}
+
+export const useEditorStore = create<EditorState>((set) => ({
+  designId: null,
+  templateId: null,
+  title: 'Neues Trikot',
+  isPublic: false,
+  config: structuredClone(DEFAULT_DESIGN_CONFIG),
+  past: [],
+  future: [],
+  isDirty: false,
+
+  setTemplateId: (templateId) => set({ templateId }),
+  setTitle: (title) => set({ title, isDirty: true }),
+  setIsPublic: (isPublic) => set({ isPublic, isDirty: true }),
+
+  updateConfig: (updater) =>
+    set((state) => {
+      const nextConfig = updater(structuredClone(state.config));
+      return {
+        config: nextConfig,
+        past: pushHistory(state.past, state.config),
+        future: [],
+        isDirty: true,
+      };
+    }),
+
+  addLogo: (logo) =>
+    set((state) => ({
+      config: {
+        ...state.config,
+        logos: [...state.config.logos, logo],
+      },
+      past: pushHistory(state.past, state.config),
+      future: [],
+      isDirty: true,
+    })),
+
+  updateLogo: (id, patch) =>
+    set((state) => ({
+      config: {
+        ...state.config,
+        logos: state.config.logos.map((l) => (l.id === id ? { ...l, ...patch } : l)),
+      },
+      past: pushHistory(state.past, state.config),
+      future: [],
+      isDirty: true,
+    })),
+
+  removeLogo: (id) =>
+    set((state) => ({
+      config: {
+        ...state.config,
+        logos: state.config.logos.filter((l) => l.id !== id),
+      },
+      past: pushHistory(state.past, state.config),
+      future: [],
+      isDirty: true,
+    })),
+
+  undo: () =>
+    set((state) => {
+      if (state.past.length === 0) return state;
+      const previous = state.past[state.past.length - 1]!;
+      return {
+        config: previous,
+        past: state.past.slice(0, -1),
+        future: [structuredClone(state.config), ...state.future].slice(0, MAX_HISTORY),
+        isDirty: true,
+      };
+    }),
+
+  redo: () =>
+    set((state) => {
+      if (state.future.length === 0) return state;
+      const next = state.future[0]!;
+      return {
+        config: next,
+        past: pushHistory(state.past, state.config),
+        future: state.future.slice(1),
+        isDirty: true,
+      };
+    }),
+
+  loadDesign: (design) =>
+    set({
+      designId: design.id,
+      templateId: design.templateId,
+      title: design.title,
+      isPublic: design.isPublic,
+      config: structuredClone(design.configJson),
+      past: [],
+      future: [],
+      isDirty: false,
+    }),
+
+  resetDesign: (templateId) =>
+    set((state) => ({
+      designId: null,
+      templateId: templateId ?? state.templateId,
+      title: 'Neues Trikot',
+      isPublic: false,
+      config: structuredClone(DEFAULT_DESIGN_CONFIG),
+      past: [],
+      future: [],
+      isDirty: false,
+    })),
+
+  markSaved: (design) =>
+    set({
+      designId: design.id,
+      templateId: design.templateId,
+      title: design.title,
+      isPublic: design.isPublic,
+      isDirty: false,
+    }),
+}));
