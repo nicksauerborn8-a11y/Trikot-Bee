@@ -11,10 +11,15 @@
     "dev": "pnpm --parallel --filter @trikot-bee/shared --filter @trikot-bee/api --filter @trikot-bee/web dev",
     "dev:api": "pnpm --filter @trikot-bee/api dev",
     "dev:web": "pnpm --filter @trikot-bee/web dev",
+    "dev:cf": "pnpm --filter @trikot-bee/shared build && pnpm --filter @trikot-bee/web build && wrangler dev",
+    "deploy": "pnpm --filter @trikot-bee/shared build && pnpm --filter @trikot-bee/web build && wrangler deploy",
     "build": "pnpm --filter @trikot-bee/shared build && pnpm --filter @trikot-bee/api build && pnpm --filter @trikot-bee/web build",
     "typecheck": "pnpm -r typecheck",
     "db:migrate": "pnpm --filter @trikot-bee/api db:migrate",
+    "db:migrate:local": "wrangler d1 migrations apply trikot-bee-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply trikot-bee-db --remote",
     "db:seed": "pnpm --filter @trikot-bee/api db:seed",
+    "codegraph:init": "codegraph init",
     "test": "pnpm -r test"
   },
   "devDependencies": {

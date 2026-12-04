@@ -26,3 +26,9 @@ Thumbs.db
 
 # Docker volumes / local data
 data/
+
+# CodeGraph, Cloudflare Wrangler & test coverage
+.codegraph/
+.wrangler/
+.dev.vars
+coverage/
