@@ -5,8 +5,17 @@ import {
   designConfigSchema,
   logoPlacementSchema,
   logoZoneIdSchema,
+  manufacturerIdSchema,
+  patternTypeSchema,
+  shoulderTrimSchema,
+  sidePanelSchema,
   uvZonesSchema,
 } from '../designSchema.js';
+import {
+  KIT_PRESETS,
+  MANUFACTURER_TEMPLATES,
+  applyManufacturerTemplate,
+} from '../manufacturerTemplates.js';
 
 const ALL_7_ZONES = [
   'chest_left',
@@ -153,5 +162,136 @@ describe('designConfigSchema', () => {
     expect(
       designConfigSchema.safeParse({ back: { textColor: '#12345G' } }).success
     ).toBe(false);
+  });
+
+  it('supports all 18 pro jersey patterns and extended trim options', () => {
+    const patterns = [
+      'solid',
+      'vertical-stripes',
+      'pinstripes',
+      'hoops',
+      'chest-band',
+      'center-band',
+      'half-and-half',
+      'quarters',
+      'sash',
+      'diagonal-stripes',
+      'chevron',
+      'checkerboard',
+      'gradient',
+      'honeycomb',
+      'camo-geo',
+      'wave',
+      'brush-strokes',
+      'cross',
+    ] as const;
+
+    for (const p of patterns) {
+      expect(patternTypeSchema.parse(p)).toBe(p);
+    }
+
+    const parsed = designConfigSchema.parse({
+      manufacturer: 'adidas',
+      manufacturerLogoColor: '#FFFFFF',
+      manufacturerLogoPosition: 'chest_right',
+      shoulderTrim: 'three-stripes',
+      sidePanel: 'curved',
+      collarTrim: 'tipped',
+      cuffTrim: 'striped',
+      trimColor: '#111111',
+      sleevePattern: true,
+      frontNumber: true,
+      collarText: 'EST. 1900',
+    });
+
+    expect(parsed.manufacturer).toBe('adidas');
+    expect(parsed.shoulderTrim).toBe('three-stripes');
+    expect(parsed.sidePanel).toBe('curved');
+    expect(parsed.collarTrim).toBe('tipped');
+    expect(parsed.cuffTrim).toBe('striped');
+    expect(parsed.sleevePattern).toBe(true);
+    expect(parsed.frontNumber).toBe(true);
+    expect(parsed.collarText).toBe('EST. 1900');
+  });
+
+  it('parses legacy saved configs without manufacturer/trim fields cleanly', () => {
+    const legacy = designConfigSchema.parse({
+      cut: 'polo',
+      baseColor: '#FFFFFF',
+      accentColor: '#DC2626',
+    });
+    expect(legacy.manufacturer).toBe('none');
+    expect(legacy.shoulderTrim).toBe('none');
+    expect(legacy.sidePanel).toBe('none');
+    expect(legacy.collarTrim).toBe('solid');
+    expect(legacy.cuffTrim).toBe('solid');
+    expect(legacy.sleevePattern).toBe(false);
+    expect(legacy.frontNumber).toBe(false);
+  });
+
+  it('accepts custom manufacturer logo URL and validates collarText max length', () => {
+    const custom = designConfigSchema.parse({
+      manufacturer: 'custom',
+      customManufacturerLogoUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQ',
+    });
+    expect(custom.manufacturer).toBe('custom');
+    expect(custom.customManufacturerLogoUrl).toContain('data:image/webp');
+    expect(designConfigSchema.safeParse({ collarText: 'X'.repeat(25) }).success).toBe(false);
+  });
+});
+
+describe('MANUFACTURER_TEMPLATES & KIT_PRESETS', () => {
+  it('defines templates for all major manufacturers including adidas, nike, puma, custom', () => {
+    const ids = MANUFACTURER_TEMPLATES.map((t) => t.id);
+    for (const id of [
+      'none',
+      'adidas',
+      'adidas-originals',
+      'nike',
+      'puma',
+      'umbro',
+      'new-balance',
+      'kappa',
+      'hummel',
+      'macron',
+      'joma',
+      'jako',
+      'erima',
+      'under-armour',
+      'castore',
+      'custom',
+    ] as const) {
+      expect(manufacturerIdSchema.parse(id)).toBe(id);
+      expect(ids).toContain(id);
+    }
+
+    for (const tpl of MANUFACTURER_TEMPLATES) {
+      expect(shoulderTrimSchema.safeParse(tpl.defaults.shoulderTrim).success).toBe(true);
+      expect(sidePanelSchema.safeParse(tpl.defaults.sidePanel).success).toBe(true);
+    }
+  });
+
+  it('applyManufacturerTemplate applies signature trims (e.g., Adidas 3 stripes)', () => {
+    const next = applyManufacturerTemplate(DEFAULT_DESIGN_CONFIG, 'adidas');
+    expect(next.manufacturer).toBe('adidas');
+    expect(next.shoulderTrim).toBe('three-stripes');
+    expect(next.sidePanel).toBe('curved');
+
+    const hummel = applyManufacturerTemplate(DEFAULT_DESIGN_CONFIG, 'hummel');
+    expect(hummel.shoulderTrim).toBe('chevrons');
+
+    const umbro = applyManufacturerTemplate(DEFAULT_DESIGN_CONFIG, 'umbro');
+    expect(umbro.cuffTrim).toBe('diamond-tape');
+  });
+
+  it('validates all KIT_PRESETS against designConfigSchema', () => {
+    expect(KIT_PRESETS.length).toBeGreaterThanOrEqual(6);
+    for (const preset of KIT_PRESETS) {
+      const merged = designConfigSchema.safeParse({
+        ...DEFAULT_DESIGN_CONFIG,
+        ...preset.config,
+      });
+      expect(merged.success).toBe(true);
+    }
   });
 });

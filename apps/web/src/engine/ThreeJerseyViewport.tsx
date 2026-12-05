@@ -67,9 +67,23 @@ function JerseyScene({ config, uvZones, meshUrl, sceneApiRef }: JerseySceneProps
       metalness: 0.02,
       aoMap: pbrMaps.aoMap,
       aoMapIntensity: 0.35,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     });
   }, [uvManager, pbrMaps]);
+
+  const innerMaterial = useMemo(() => {
+    return new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#18181B'),
+      roughness: 0.94,
+      metalness: 0.0,
+      side: THREE.BackSide,
+    });
+  }, []);
+
+  // Tint inner lining dynamically to a shaded version of the base fabric color
+  useEffect(() => {
+    innerMaterial.color.set(config.baseColor).multiplyScalar(0.55);
+  }, [config.baseColor, innerMaterial]);
 
   // Adjust material finish dynamically without reallocating material
   useEffect(() => {
@@ -128,8 +142,8 @@ function JerseyScene({ config, uvZones, meshUrl, sceneApiRef }: JerseySceneProps
   // Procedural fallback geometry (matches selected cut)
   const proceduralGroup = useMemo(() => {
     if (loadedGltf) return null;
-    return buildProceduralJerseyGroup(config.cut, jerseyMaterial);
-  }, [config.cut, jerseyMaterial, loadedGltf]);
+    return buildProceduralJerseyGroup(config.cut, jerseyMaterial, innerMaterial);
+  }, [config.cut, jerseyMaterial, innerMaterial, loadedGltf]);
 
   // Dispose replaced procedural geometries cleanly
   useEffect(() => {
@@ -159,8 +173,9 @@ function JerseyScene({ config, uvZones, meshUrl, sceneApiRef }: JerseySceneProps
       uvManager.dispose();
       pbrMaps.dispose();
       jerseyMaterial.dispose();
+      innerMaterial.dispose();
     };
-  }, [uvManager, pbrMaps, jerseyMaterial]);
+  }, [uvManager, pbrMaps, jerseyMaterial, innerMaterial]);
 
   // Expose standardized camera controls & front/back WebP snapshot exporter
   useEffect(() => {
@@ -210,10 +225,11 @@ function JerseyScene({ config, uvZones, meshUrl, sceneApiRef }: JerseySceneProps
   return (
     <>
       <color attach="background" args={['#FAFAFA']} />
-      <ambientLight intensity={0.72} />
+      <ambientLight intensity={0.45} />
+      <hemisphereLight args={['#FFFFFF', '#D4D4D8', 0.48]} />
       <directionalLight
         position={[3, 4.5, 4]}
-        intensity={1.15}
+        intensity={1.1}
         castShadow
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}

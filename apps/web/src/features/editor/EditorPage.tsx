@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import {
   DEFAULT_UV_ZONES,
+  KIT_PRESETS,
   type FontFamily,
   type JerseyCut,
   type LogoPlacement,
@@ -41,13 +42,14 @@ import {
   type RecentAssetPreview,
 } from './AssetDropPanel';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
+import { ManufacturerPanel } from './ManufacturerPanel';
 
-type InspectorTab = 'cut' | 'colors' | 'logos' | 'back';
+type InspectorTab = 'cut' | 'brand' | 'colors' | 'logos' | 'back';
 
 const CUT_OPTIONS: Array<{ id: JerseyCut; label: string; desc: string }> = [
   { id: 'set-in', label: 'Set-In', desc: 'Klassische Schulternaht' },
   { id: 'raglan', label: 'Raglan', desc: 'Kontrast-Ärmelansatz' },
-  { id: 'polo', label: 'Polo', desc: 'Strukturierter Kragen' },
+  { id: 'polo', label: 'Polo', desc: 'Strukturierter Kragen & Knopfleiste' },
   { id: 'v-neck', label: 'V-Ausschnitt', desc: 'Moderner V-Kragen' },
   { id: 'long-sleeve', label: 'Langarm', desc: 'Winter / Auswärts' },
 ];
@@ -55,12 +57,22 @@ const CUT_OPTIONS: Array<{ id: JerseyCut; label: string; desc: string }> = [
 const PATTERN_OPTIONS: Array<{ id: PatternType; label: string }> = [
   { id: 'solid', label: 'Pur' },
   { id: 'vertical-stripes', label: 'Streifen' },
+  { id: 'pinstripes', label: 'Nadelstreifen' },
   { id: 'hoops', label: 'Querstreifen' },
-  { id: 'sash', label: 'Schärpe' },
-  { id: 'gradient', label: 'Verlauf' },
-  { id: 'chevron', label: 'Chevron' },
-  { id: 'honeycomb', label: 'Wabe (BEE)' },
+  { id: 'chest-band', label: 'Brustring' },
+  { id: 'center-band', label: 'Mittelband' },
   { id: 'half-and-half', label: 'Geteilt' },
+  { id: 'quarters', label: 'Viertel' },
+  { id: 'sash', label: 'Schärpe' },
+  { id: 'diagonal-stripes', label: 'Diagonal' },
+  { id: 'chevron', label: 'Chevron' },
+  { id: 'checkerboard', label: 'Schachbrett' },
+  { id: 'gradient', label: 'Verlauf' },
+  { id: 'honeycomb', label: 'Wabe (BEE)' },
+  { id: 'camo-geo', label: 'Geo-Camo' },
+  { id: 'wave', label: 'Welle' },
+  { id: 'brush-strokes', label: 'Pinselstrich' },
+  { id: 'cross', label: 'Kreuz' },
 ];
 
 const FONT_OPTIONS: FontFamily[] = [
@@ -161,6 +173,50 @@ export function EditorPage() {
     }
     updateConfig((prev) => ({ ...prev, cut }));
   };
+
+  const handleUploadCustomHstLogo = useCallback(
+    async (file: File) => {
+      if (!isSupportedImageFile(file)) {
+        flashStatus('Bitte PNG, WebP, JPG oder SVG verwenden');
+        return;
+      }
+      setIsProcessingAsset(true);
+      try {
+        const processed = await processAssetImage(file, {
+          enabled: bgSettings.enabled,
+          tolerance: bgSettings.tolerance,
+          removeInteriorHoles: bgSettings.removeInteriorHoles,
+          trim: bgSettings.trim,
+          autoSkipIfTransparent: true,
+        });
+        let logoUrl = processed.dataUrl;
+        if (user) {
+          const cleanFile = toUploadFile(processed.blob, file.name, processed.mimeType);
+          const asset = await uploadLogo.mutateAsync(cleanFile);
+          logoUrl = asset.url;
+        }
+        updateConfig((prev) => ({
+          ...prev,
+          manufacturer: 'custom',
+          customManufacturerLogoUrl: logoUrl,
+          manufacturerLogoPosition:
+            prev.manufacturerLogoPosition === 'hidden'
+              ? 'chest_right'
+              : prev.manufacturerLogoPosition,
+        }));
+        flashStatus(
+          processed.backgroundRemoved
+            ? 'Eigenes HST-Logo freigestellt & aktiviert'
+            : 'Eigenes HST-Logo aktiviert'
+        );
+      } catch (err) {
+        flashStatus((err as Error).message);
+      } finally {
+        setIsProcessingAsset(false);
+      }
+    },
+    [bgSettings, flashStatus, updateConfig, uploadLogo, user]
+  );
 
   const handleImportFiles = useCallback(
     async (fileList: FileList | File[], zoneOverride?: LogoZoneId) => {
@@ -629,11 +685,12 @@ export function EditorPage() {
       {/* Right: Minimalist Inspector Panel */}
       <aside className="flex w-full shrink-0 flex-col border-t border-hairline bg-white lg:w-[348px] lg:border-l lg:border-t-0">
         {/* Inspector Tabs */}
-        <div className="grid grid-cols-4 border-b border-hairline text-xs">
+        <div className="grid grid-cols-5 border-b border-hairline text-xs">
           {(
             [
               { id: 'cut', label: 'Schnitt' },
-              { id: 'colors', label: 'Farben' },
+              { id: 'brand', label: 'Marke' },
+              { id: 'colors', label: 'Design' },
               { id: 'logos', label: 'Logos' },
               { id: 'back', label: 'Rücken' },
             ] as const
@@ -719,7 +776,57 @@ export function EditorPage() {
                   ))}
                 </div>
               </div>
+
+              <div className="space-y-2.5 border-t border-hairline pt-5">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  Pro-Vorlagen (1-Klick)
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {KIT_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        const nextCut = preset.config.cut;
+                        if (nextCut) {
+                          const match = templates.find((t) => t.cut === nextCut);
+                          if (match) setTemplateId(match.id);
+                        }
+                        updateConfig((prev) => ({ ...prev, ...preset.config }));
+                        flashStatus(`Vorlage „${preset.name}“ geladen`);
+                      }}
+                      className="rounded-md border border-hairline px-2.5 py-2 text-left transition-colors hover:border-ink"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-zinc-300"
+                          style={{ backgroundColor: preset.config.baseColor ?? '#FFF' }}
+                        />
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-zinc-300"
+                          style={{ backgroundColor: preset.config.accentColor ?? '#111' }}
+                        />
+                        <span className="truncate text-[11px] font-medium text-ink">
+                          {preset.name}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[10px] text-zinc-500">
+                        {preset.subtitle}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </>
+          )}
+
+          {tab === 'brand' && (
+            <ManufacturerPanel
+              config={config}
+              onUpdateConfig={updateConfig}
+              onUploadCustomHstLogo={handleUploadCustomHstLogo}
+              isUploadingCustomLogo={isProcessingAsset || uploadLogo.isPending}
+            />
           )}
 
           {tab === 'colors' && (
@@ -846,6 +953,21 @@ export function EditorPage() {
                         className="w-full"
                       />
                     </div>
+
+                    <label className="flex cursor-pointer items-center justify-between pt-1 text-[11px] text-zinc-600">
+                      <span>Muster auch auf Ärmeln</span>
+                      <input
+                        type="checkbox"
+                        checked={config.sleevePattern}
+                        onChange={(e) =>
+                          updateConfig((prev) => ({
+                            ...prev,
+                            sleevePattern: e.target.checked,
+                          }))
+                        }
+                        className="accent-ink"
+                      />
+                    </label>
                   </div>
                 )}
               </div>
@@ -1031,6 +1153,42 @@ export function EditorPage() {
                     className="w-full"
                   />
                 </label>
+              </div>
+
+              <div className="space-y-3 border-t border-hairline pt-4">
+                <label className="flex cursor-pointer items-center justify-between text-[11px] font-medium text-zinc-700">
+                  <span>Kleine Brustnummer anzeigen</span>
+                  <input
+                    type="checkbox"
+                    checked={config.frontNumber}
+                    onChange={(e) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        frontNumber: e.target.checked,
+                      }))
+                    }
+                    className="accent-ink"
+                  />
+                </label>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                    Nacken-Spruch / Motto
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={config.collarText}
+                    onChange={(e) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        collarText: e.target.value,
+                      }))
+                    }
+                    placeholder="z. B. EST. 1900"
+                    className="w-full rounded-md border border-hairline px-3 py-2 text-xs uppercase text-ink outline-none focus:border-ink"
+                  />
+                </div>
               </div>
             </div>
           )}

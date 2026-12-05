@@ -16,14 +16,72 @@ export type JerseyCut = z.infer<typeof jerseyCutSchema>;
 export const patternTypeSchema = z.enum([
   'solid',
   'vertical-stripes',
+  'pinstripes',
   'hoops',
-  'sash',
-  'gradient',
-  'chevron',
-  'honeycomb',
+  'chest-band',
+  'center-band',
   'half-and-half',
+  'quarters',
+  'sash',
+  'diagonal-stripes',
+  'chevron',
+  'checkerboard',
+  'gradient',
+  'honeycomb',
+  'camo-geo',
+  'wave',
+  'brush-strokes',
+  'cross',
 ]);
 export type PatternType = z.infer<typeof patternTypeSchema>;
+
+export const manufacturerIdSchema = z.enum([
+  'none',
+  'adidas',
+  'adidas-originals',
+  'nike',
+  'puma',
+  'umbro',
+  'new-balance',
+  'kappa',
+  'hummel',
+  'macron',
+  'joma',
+  'jako',
+  'erima',
+  'under-armour',
+  'castore',
+  'custom',
+]);
+export type ManufacturerId = z.infer<typeof manufacturerIdSchema>;
+
+export const manufacturerLogoPositionSchema = z.enum([
+  'chest_right',
+  'chest_center',
+  'hidden',
+]);
+export type ManufacturerLogoPosition = z.infer<typeof manufacturerLogoPositionSchema>;
+
+export const shoulderTrimSchema = z.enum([
+  'none',
+  'three-stripes',
+  'two-stripes',
+  'chevrons',
+  'banda',
+  'dots',
+  'formstrip',
+  'piping',
+]);
+export type ShoulderTrim = z.infer<typeof shoulderTrimSchema>;
+
+export const sidePanelSchema = z.enum(['none', 'solid', 'curved', 'mesh-vent']);
+export type SidePanel = z.infer<typeof sidePanelSchema>;
+
+export const collarTrimSchema = z.enum(['solid', 'tipped', 'half-split']);
+export type CollarTrim = z.infer<typeof collarTrimSchema>;
+
+export const cuffTrimSchema = z.enum(['solid', 'striped', 'diamond-tape']);
+export type CuffTrim = z.infer<typeof cuffTrimSchema>;
 
 export const logoZoneIdSchema = z.enum([
   'chest_left',
@@ -86,6 +144,18 @@ export const designConfigSchema = z.object({
   patternScale: z.number().min(0.5).max(2.5).default(1),
   patternOpacity: z.number().min(0).max(1).default(0.95),
   fabricFinish: z.enum(['matte', 'satin', 'pro-mesh']).default('matte'),
+  manufacturer: manufacturerIdSchema.default('none'),
+  manufacturerLogoColor: hexColorSchema.default('#111111'),
+  manufacturerLogoPosition: manufacturerLogoPositionSchema.default('chest_right'),
+  customManufacturerLogoUrl: z.string().max(500_000).optional(),
+  shoulderTrim: shoulderTrimSchema.default('none'),
+  sidePanel: sidePanelSchema.default('none'),
+  collarTrim: collarTrimSchema.default('solid'),
+  cuffTrim: cuffTrimSchema.default('solid'),
+  trimColor: hexColorSchema.default('#111111'),
+  sleevePattern: z.boolean().default(false),
+  frontNumber: z.boolean().default(false),
+  collarText: z.string().max(24).default(''),
   logos: z.array(logoPlacementSchema).max(10).default([]),
   back: backTypographySchema.default({
     playerName: 'MUELLER',
@@ -133,15 +203,15 @@ export const DEFAULT_UV_ZONES: UvZones = {
     label: 'Brust rechts',
   },
   sleeve_left: {
-    x: 0.11,
-    y: 0.77,
+    x: 0.2,
+    y: 0.79,
     width: 0.1,
     height: 0.1,
     label: 'Ärmel links',
   },
   sleeve_right: {
-    x: 0.61,
-    y: 0.77,
+    x: 0.7,
+    y: 0.79,
     width: 0.1,
     height: 0.1,
     label: 'Ärmel rechts',
