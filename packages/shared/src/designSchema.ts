@@ -40,6 +40,7 @@ export const manufacturerIdSchema = z.enum([
   'adidas',
   'adidas-originals',
   'nike',
+  'jordan',
   'puma',
   'umbro',
   'new-balance',
@@ -51,6 +52,8 @@ export const manufacturerIdSchema = z.enum([
   'erima',
   'under-armour',
   'castore',
+  'reebok',
+  'fila',
   'custom',
 ]);
 export type ManufacturerId = z.infer<typeof manufacturerIdSchema>;

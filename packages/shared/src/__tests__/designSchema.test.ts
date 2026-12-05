@@ -248,6 +248,7 @@ describe('MANUFACTURER_TEMPLATES & KIT_PRESETS', () => {
       'adidas',
       'adidas-originals',
       'nike',
+      'jordan',
       'puma',
       'umbro',
       'new-balance',
@@ -259,6 +260,8 @@ describe('MANUFACTURER_TEMPLATES & KIT_PRESETS', () => {
       'erima',
       'under-armour',
       'castore',
+      'reebok',
+      'fila',
       'custom',
     ] as const) {
       expect(manufacturerIdSchema.parse(id)).toBe(id);

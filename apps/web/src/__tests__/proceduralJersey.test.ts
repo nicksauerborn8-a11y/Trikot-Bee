@@ -160,6 +160,22 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
     }
   });
 
+  it('never stretches torso UVs across the front-back seam (max triangle delta U <= 0.1)', () => {
+    const { outer, inner } = makeTestMaterials();
+    const group = buildProceduralJerseyGroup('set-in', outer, inner);
+    const torso = group.getObjectByName('torso') as THREE.Mesh;
+    const uv = torso.geometry.getAttribute('uv') as THREE.BufferAttribute;
+    const idx = torso.geometry.getIndex()!;
+
+    for (let i = 0; i < idx.count; i += 3) {
+      const u0 = uv.getX(idx.getX(i));
+      const u1 = uv.getX(idx.getX(i + 1));
+      const u2 = uv.getX(idx.getX(i + 2));
+      const maxDu = Math.max(Math.abs(u0 - u1), Math.abs(u1 - u2), Math.abs(u2 - u0));
+      expect(maxDu).toBeLessThan(0.1);
+    }
+  });
+
   it('maps sleeve outer-top ridge onto u=0.25 (left) and u=0.75 (right) for aligned shoulder stripes', () => {
     const { outer, inner } = makeTestMaterials();
     const group = buildProceduralJerseyGroup('set-in', outer, inner);

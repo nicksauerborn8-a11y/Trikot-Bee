@@ -6,6 +6,7 @@ const BUILTIN_BRANDS: Exclude<ManufacturerId, 'none' | 'custom'>[] = [
   'adidas',
   'adidas-originals',
   'nike',
+  'jordan',
   'puma',
   'umbro',
   'new-balance',
@@ -17,6 +18,8 @@ const BUILTIN_BRANDS: Exclude<ManufacturerId, 'none' | 'custom'>[] = [
   'erima',
   'under-armour',
   'castore',
+  'reebok',
+  'fila',
 ];
 
 describe('manufacturerLogos', () => {
@@ -25,6 +28,7 @@ describe('manufacturerLogos', () => {
       const svg = getManufacturerSvg(id, '#DC2626');
       expect(svg).not.toBeNull();
       expect(svg).toContain('<svg');
+      expect(svg).toContain('<path d="');
       expect(svg).toContain('</svg>');
       expect(svg).toContain('width="');
       expect(svg).toContain('height="');

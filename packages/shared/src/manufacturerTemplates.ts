@@ -69,6 +69,18 @@ export const MANUFACTURER_TEMPLATES: readonly ManufacturerTemplate[] = [
     },
   },
   {
+    id: 'jordan',
+    name: 'Jordan',
+    tagline: 'Jumpman-Branding & moderner V-Ausschnitt',
+    defaults: {
+      cut: 'v-neck',
+      shoulderTrim: 'piping',
+      sidePanel: 'solid',
+      collarTrim: 'tipped',
+      cuffTrim: 'striped',
+    },
+  },
+  {
     id: 'puma',
     name: 'Puma',
     tagline: 'Dynamischer Formstrip & sportliche Kontrastbündchen',
@@ -186,6 +198,29 @@ export const MANUFACTURER_TEMPLATES: readonly ManufacturerTemplate[] = [
       cut: 'v-neck',
       shoulderTrim: 'piping',
       sidePanel: 'none',
+      collarTrim: 'tipped',
+      cuffTrim: 'striped',
+    },
+  },
+  {
+    id: 'reebok',
+    name: 'Reebok',
+    tagline: 'Klassischer Vector-Look & doppelter Schulterstreifen',
+    defaults: {
+      shoulderTrim: 'two-stripes',
+      sidePanel: 'curved',
+      collarTrim: 'tipped',
+      cuffTrim: 'striped',
+    },
+  },
+  {
+    id: 'fila',
+    name: 'Fila',
+    tagline: 'Italienischer Heritage-Stil mit Paspel & Retro-Kragen',
+    defaults: {
+      cut: 'polo',
+      shoulderTrim: 'piping',
+      sidePanel: 'solid',
       collarTrim: 'tipped',
       cuffTrim: 'striped',
     },

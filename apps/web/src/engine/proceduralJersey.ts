@@ -108,42 +108,47 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
  * - Back panel:  u in [0.52, 0.98], v in [0.08, 0.70]
  */
 function buildTorsoGeometry(cut: JerseyCut, radialSegs = 64, heightSegs = 42): THREE.BufferGeometry {
+  const halfSegs = Math.floor(radialSegs / 2);
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  for (let iy = 0; iy <= heightSegs; iy++) {
-    const t = iy / heightSegs;
-    const vCoord = 0.7 - t * 0.62;
+  // Build front panel (s: 0..0.5, u: 0.48..0.02) and back panel (s: 0.5..1.0, u: 0.98..0.52)
+  // as separate UV strips so seam vertices at s=0.5 never interpolate across [0.02 <-> 0.98].
+  const appendHalf = (startIx: number, endIx: number, isFront: boolean) => {
+    const baseVertex = positions.length / 3;
+    const cols = endIx - startIx;
+    for (let iy = 0; iy <= heightSegs; iy++) {
+      const t = iy / heightSegs;
+      const vCoord = 0.7 - t * 0.62;
 
-    for (let ix = 0; ix <= radialSegs; ix++) {
-      const s = ix / radialSegs;
-      const theta = s * Math.PI * 2;
-      const p = sampleTorsoPoint(t, theta, cut);
-      positions.push(p.x, p.y, p.z);
+      for (let ix = startIx; ix <= endIx; ix++) {
+        const s = ix / radialSegs;
+        const theta = s * Math.PI * 2;
+        const p = sampleTorsoPoint(t, theta, cut);
+        positions.push(p.x, p.y, p.z);
 
-      let uCoord: number;
-      if (s <= 0.5) {
-        const frontU = s / 0.5;
-        uCoord = 0.48 - frontU * 0.46;
-      } else {
-        const backU = (s - 0.5) / 0.5;
-        uCoord = 0.98 - backU * 0.46;
+        const localT = (ix - startIx) / cols;
+        const uCoord = isFront ? 0.48 - localT * 0.46 : 0.98 - localT * 0.46;
+        uvs.push(uCoord, vCoord);
       }
-      uvs.push(uCoord, vCoord);
     }
-  }
 
-  for (let iy = 0; iy < heightSegs; iy++) {
-    for (let ix = 0; ix < radialSegs; ix++) {
-      const a = iy * (radialSegs + 1) + ix;
-      const b = a + 1;
-      const c = a + (radialSegs + 1);
-      const d = c + 1;
-      indices.push(a, c, b);
-      indices.push(b, c, d);
+    const rowStride = cols + 1;
+    for (let iy = 0; iy < heightSegs; iy++) {
+      for (let ix = 0; ix < cols; ix++) {
+        const a = baseVertex + iy * rowStride + ix;
+        const b = a + 1;
+        const c = a + rowStride;
+        const d = c + 1;
+        indices.push(a, c, b);
+        indices.push(b, c, d);
+      }
     }
-  }
+  };
+
+  appendHalf(0, halfSegs, true);
+  appendHalf(halfSegs, halfSegs * 2, false);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));

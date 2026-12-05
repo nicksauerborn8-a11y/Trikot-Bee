@@ -549,26 +549,37 @@ export class UvCanvasManager {
     const sleeveTop = TEXTURE_SIZE * 0.715;
     const sleeveLen = TEXTURE_SIZE * 0.21;
 
-    // 2. Torso shoulder ridges sit along the outer upper edges v in [0.075, 0.27]
-    const shoulderStrips = [
-      TEXTURE_SIZE * 0.028,
-      TEXTURE_SIZE * 0.472,
-      TEXTURE_SIZE * 0.528,
-      TEXTURE_SIZE * 0.972,
+    // 2. Torso shoulder ridges: front edge u=0.02 joins back u=0.98 (-X); front u=0.48 joins back u=0.52 (+X)
+    const shoulderSeams = [
+      { frontU: 0.02, frontInwardDir: 1, backU: 0.98, backInwardDir: -1 },
+      { frontU: 0.48, frontInwardDir: -1, backU: 0.52, backInwardDir: 1 },
     ];
-    const shoulderTop = TEXTURE_SIZE * 0.075;
-    const shoulderLen = TEXTURE_SIZE * 0.195;
+    const shoulderTop = TEXTURE_SIZE * 0.072;
+    const shoulderLen = TEXTURE_SIZE * 0.205;
 
-    const drawParallelStripes = (cx: number, top: number, height: number, count: number, stripeW: number, gap: number) => {
+    const addEdgeBand = (edgeX: number, dir: number, offsetFromEdge: number, width: number) => {
+      const left = dir > 0 ? edgeX + offsetFromEdge : edgeX - offsetFromEdge - width;
+      this.fabricCanvas.add(
+        new fabric.Rect({
+          left,
+          top: shoulderTop,
+          width,
+          height: shoulderLen,
+          fill: trimColor,
+        })
+      );
+    };
+
+    const drawSleeveParallelStripes = (cx: number, count: number, stripeW: number, gap: number) => {
       const totalW = count * stripeW + (count - 1) * gap;
       const startX = cx - totalW / 2;
       for (let i = 0; i < count; i++) {
         this.fabricCanvas.add(
           new fabric.Rect({
             left: startX + i * (stripeW + gap),
-            top,
+            top: sleeveTop,
             width: stripeW,
-            height,
+            height: sleeveLen,
             fill: trimColor,
           })
         );
@@ -576,11 +587,25 @@ export class UvCanvasManager {
     };
 
     if (shoulderTrim === 'three-stripes') {
-      for (const cx of sleeveCenters) drawParallelStripes(cx, sleeveTop, sleeveLen, 3, 24, 16);
-      for (const cx of shoulderStrips) drawParallelStripes(cx, shoulderTop, shoulderLen, 3, 14, 10);
+      for (const cx of sleeveCenters) drawSleeveParallelStripes(cx, 3, 20, 14);
+      const sw = 18;
+      const gap = 14;
+      for (const seam of shoulderSeams) {
+        // Center stripe straddles the seam (half on front edge, half on back edge)
+        addEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, -4, sw / 2 + 4);
+        addEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, -4, sw / 2 + 4);
+        // 2nd & 3rd stripes sit symmetrically inward on front and back
+        addEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, sw / 2 + gap, sw);
+        addEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, sw / 2 + gap, sw);
+      }
     } else if (shoulderTrim === 'two-stripes') {
-      for (const cx of sleeveCenters) drawParallelStripes(cx, sleeveTop, sleeveLen, 2, 32, 20);
-      for (const cx of shoulderStrips) drawParallelStripes(cx, shoulderTop, shoulderLen, 2, 18, 12);
+      for (const cx of sleeveCenters) drawSleeveParallelStripes(cx, 2, 26, 18);
+      const sw = 24;
+      const halfGap = 9;
+      for (const seam of shoulderSeams) {
+        addEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, halfGap, sw);
+        addEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, halfGap, sw);
+      }
     } else if (shoulderTrim === 'chevrons') {
       for (const cx of sleeveCenters) {
         const count = 4;
@@ -648,8 +673,8 @@ export class UvCanvasManager {
         this.fabricCanvas.add(
           new fabric.Polygon(
             [
-              { x: cx - 68, y: sleeveTop },
-              { x: cx + 68, y: sleeveTop },
+              { x: cx - 64, y: sleeveTop },
+              { x: cx + 64, y: sleeveTop },
               { x: cx + 22, y: sleeveTop + sleeveLen },
               { x: cx - 22, y: sleeveTop + sleeveLen },
             ],
@@ -657,16 +682,9 @@ export class UvCanvasManager {
           )
         );
       }
-      for (const cx of shoulderStrips) {
-        this.fabricCanvas.add(
-          new fabric.Rect({
-            left: cx - 28,
-            top: shoulderTop,
-            width: 56,
-            height: shoulderLen,
-            fill: trimColor,
-          })
-        );
+      for (const seam of shoulderSeams) {
+        addEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, -4, 34);
+        addEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, -4, 34);
       }
     } else if (shoulderTrim === 'piping') {
       for (const cx of sleeveCenters) {
@@ -680,16 +698,10 @@ export class UvCanvasManager {
           })
         );
       }
-      this.fabricCanvas.add(
-        new fabric.Rect({
-          left: 0,
-          top: TEXTURE_SIZE * 0.212,
-          width: TEXTURE_SIZE,
-          height: 8,
-          fill: secondaryAccentColor,
-          opacity: 0.85,
-        })
-      );
+      for (const seam of shoulderSeams) {
+        addEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, -2, 8);
+        addEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, -2, 8);
+      }
     }
   }
 
@@ -846,17 +858,19 @@ export class UvCanvasManager {
     this.drawShoulderAndSleeveTrims(config);
     this.drawCollarAndCuffs(config);
 
-    // Subtle side seam stitch line
-    this.fabricCanvas.add(
-      new fabric.Rect({
-        left: TEXTURE_SIZE * 0.498,
-        top: TEXTURE_SIZE * 0.072,
-        width: 4,
-        height: TEXTURE_SIZE * 0.638,
-        fill: config.accentColor,
-        opacity: 0.18,
-      })
-    );
+    // Subtle side seam stitch line (only when no side panel covers the seam)
+    if (config.sidePanel === 'none') {
+      this.fabricCanvas.add(
+        new fabric.Rect({
+          left: TEXTURE_SIZE * 0.498,
+          top: TEXTURE_SIZE * 0.072,
+          width: 4,
+          height: TEXTURE_SIZE * 0.638,
+          fill: config.accentColor,
+          opacity: 0.18,
+        })
+      );
+    }
 
     // 4. Optional front chest number & back collar motto
     if (config.frontNumber && config.back.playerNumber.trim()) {
