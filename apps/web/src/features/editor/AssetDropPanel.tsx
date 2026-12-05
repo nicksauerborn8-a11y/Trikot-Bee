@@ -14,9 +14,11 @@ import { useRef, useState, type DragEvent } from 'react';
 import {
   DEFAULT_UV_ZONES,
   type LogoPlacement,
+  type LogoTintMode,
   type LogoZoneId,
   type UserAssetDTO,
 } from '@trikot-bee/shared';
+import { ColorSwatchPicker } from './ColorSwatchPicker';
 
 export interface BgRemovalSettings {
   enabled: boolean;
@@ -527,6 +529,48 @@ export function AssetDropPanel({
                         className="w-full"
                       />
                     </label>
+                  </div>
+
+                  {/* Per-logo recoloring controls */}
+                  <div className="space-y-2 border-t border-hairline pt-2.5">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                      <span>Einfärben</span>
+                      <div className="inline-flex rounded border border-hairline p-0.5 text-[10px]">
+                        {(
+                          [
+                            { id: 'none', label: 'Original' },
+                            { id: 'solid', label: 'Einfarbig' },
+                            { id: 'duotone', label: 'Getönt' },
+                          ] as Array<{ id: LogoTintMode; label: string }>
+                        ).map((tm) => (
+                          <button
+                            key={tm.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateLogo(logo.id, {
+                                tintMode: tm.id,
+                                tintColor: logo.tintColor ?? '#111111',
+                              })
+                            }
+                            className={`rounded px-1.5 py-0.5 transition-colors ${
+                              (logo.tintMode ?? 'none') === tm.id
+                                ? 'bg-ink font-medium text-white'
+                                : 'text-zinc-500 hover:text-ink'
+                            }`}
+                          >
+                            {tm.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {(logo.tintMode ?? 'none') !== 'none' && (
+                      <ColorSwatchPicker
+                        label="Logo-Zielfarbe"
+                        value={logo.tintColor ?? '#111111'}
+                        onChange={(tintColor) => onUpdateLogo(logo.id, { tintColor })}
+                      />
+                    )}
                   </div>
                 </div>
               );

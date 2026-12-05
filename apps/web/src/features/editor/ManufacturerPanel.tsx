@@ -54,7 +54,14 @@ const CUFF_TRIM_OPTIONS: Array<{ id: CuffTrim; label: string }> = [
 const LOGO_POS_OPTIONS: Array<{ id: ManufacturerLogoPosition; label: string }> = [
   { id: 'chest_right', label: 'Brust rechts' },
   { id: 'chest_center', label: 'Mitte' },
+  { id: 'chest_left', label: 'Brust links' },
   { id: 'hidden', label: 'Aus' },
+];
+
+const TRICOLOR_PRESETS: Array<{ label: string; colors: [string, string, string] }> = [
+  { label: 'Mexiko', colors: ['#00893D', '#FFFFFF', '#DC2626'] },
+  { label: 'Deutschland', colors: ['#111111', '#DC2626', '#EAB308'] },
+  { label: 'Gold/Weiß', colors: ['#D97706', '#FFFFFF', '#111111'] },
 ];
 
 export function ManufacturerPanel({
@@ -82,7 +89,13 @@ export function ManufacturerPanel({
             const previewUrl =
               tpl.id === 'custom'
                 ? config.customManufacturerLogoUrl ?? null
-                : getManufacturerDataUrl(tpl.id, active ? '#FFFFFF' : '#111111');
+                : getManufacturerDataUrl(
+                    tpl.id,
+                    active ? '#FFFFFF' : '#111111',
+                    active && config.manufacturerLogoMode === 'multicolor'
+                      ? { mode: 'multicolor', colors: config.manufacturerLogoColors }
+                      : undefined
+                  );
 
             return (
               <button
@@ -201,13 +214,33 @@ export function ManufacturerPanel({
         </div>
       </div>
 
-      {/* Logo Position & Color */}
+      {/* Logo Position, Size, Mode & Color */}
       <div className="space-y-3 border-t border-hairline pt-4">
         <div className="space-y-1.5">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-            Hersteller-Logo Position
-          </p>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+              Hersteller-Logo Position
+            </p>
+            {(config.manufacturerLogoScale !== 1 ||
+              config.manufacturerLogoOffsetX !== 0 ||
+              config.manufacturerLogoOffsetY !== 0) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateConfig((prev) => ({
+                    ...prev,
+                    manufacturerLogoScale: 1,
+                    manufacturerLogoOffsetX: 0,
+                    manufacturerLogoOffsetY: 0,
+                  }))
+                }
+                className="text-[10px] text-zinc-500 underline underline-offset-2 hover:text-ink"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
             {LOGO_POS_OPTIONS.map((pos) => (
               <button
                 key={pos.id}
@@ -230,14 +263,226 @@ export function ManufacturerPanel({
           </div>
         </div>
 
+        {config.manufacturer !== 'none' && config.manufacturerLogoPosition !== 'hidden' && (
+          <div className="space-y-2.5">
+            <label className="block space-y-1 text-[11px] text-zinc-500">
+              <span className="flex justify-between">
+                Logo-Größe{' '}
+                <span className="font-mono">
+                  {(config.manufacturerLogoScale ?? 1).toFixed(2)}×
+                </span>
+              </span>
+              <input
+                type="range"
+                min={0.4}
+                max={2.0}
+                step={0.05}
+                value={config.manufacturerLogoScale ?? 1}
+                onChange={(e) =>
+                  onUpdateConfig((prev) => ({
+                    ...prev,
+                    manufacturerLogoScale: Number(e.target.value),
+                  }))
+                }
+                className="w-full"
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-2.5 text-[11px] text-zinc-500">
+              <label className="space-y-1">
+                <span className="flex justify-between">
+                  X <span className="font-mono">{(config.manufacturerLogoOffsetX ?? 0).toFixed(2)}</span>
+                </span>
+                <input
+                  type="range"
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  value={config.manufacturerLogoOffsetX ?? 0}
+                  onChange={(e) =>
+                    onUpdateConfig((prev) => ({
+                      ...prev,
+                      manufacturerLogoOffsetX: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="flex justify-between">
+                  Y <span className="font-mono">{(config.manufacturerLogoOffsetY ?? 0).toFixed(2)}</span>
+                </span>
+                <input
+                  type="range"
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  value={config.manufacturerLogoOffsetY ?? 0}
+                  onChange={(e) =>
+                    onUpdateConfig((prev) => ({
+                      ...prev,
+                      manufacturerLogoOffsetY: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
         {config.manufacturer !== 'none' && config.manufacturer !== 'custom' && (
-          <ColorSwatchPicker
-            label="Hersteller-Logo Farbe"
-            value={config.manufacturerLogoColor}
-            onChange={(manufacturerLogoColor) =>
-              onUpdateConfig((prev) => ({ ...prev, manufacturerLogoColor }))
-            }
-          />
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                Logo-Farbmodus
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: 'mono', label: 'Einfarbig' },
+                    { id: 'multicolor', label: 'Mehrfarbig (3)' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      onUpdateConfig((prev) => ({
+                        ...prev,
+                        manufacturerLogoMode: m.id,
+                      }))
+                    }
+                    className={`rounded-md border py-1.5 text-[11px] font-medium transition-colors ${
+                      (config.manufacturerLogoMode ?? 'mono') === m.id
+                        ? 'border-ink bg-ink text-white'
+                        : 'border-hairline text-zinc-600 hover:border-zinc-400'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {(config.manufacturerLogoMode ?? 'mono') === 'mono' ? (
+              <ColorSwatchPicker
+                label="Hersteller-Logo Farbe"
+                value={config.manufacturerLogoColor}
+                onChange={(manufacturerLogoColor) =>
+                  onUpdateConfig((prev) => ({ ...prev, manufacturerLogoColor }))
+                }
+              />
+            ) : (
+              <div className="space-y-2.5 rounded-md border border-hairline p-2.5">
+                <div className="flex flex-wrap gap-1">
+                  {TRICOLOR_PRESETS.map((tp) => (
+                    <button
+                      key={tp.label}
+                      type="button"
+                      onClick={() =>
+                        onUpdateConfig((prev) => ({
+                          ...prev,
+                          manufacturerLogoColors: tp.colors,
+                        }))
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-hairline px-2 py-0.5 text-[10px] font-medium text-zinc-700 hover:border-ink"
+                    >
+                      <span className="flex -space-x-0.5">
+                        {tp.colors.map((c, idx) => (
+                          <span
+                            key={idx}
+                            className="h-2.5 w-2.5 rounded-full border border-zinc-300"
+                            style={{ backgroundColor: c }}
+                          />
+                        ))}
+                      </span>
+                      {tp.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['Links', 'Mitte', 'Rechts'] as const).map((lbl, idx) => {
+                    const colors = config.manufacturerLogoColors ?? [
+                      '#00893D',
+                      '#FFFFFF',
+                      '#DC2626',
+                    ];
+                    const current = colors[idx] ?? '#FFFFFF';
+                    return (
+                      <label key={lbl} className="space-y-1 text-[10px] text-zinc-500">
+                        <span>{lbl}</span>
+                        <div className="flex items-center gap-1 rounded border border-hairline px-1.5 py-1">
+                          <input
+                            type="color"
+                            value={current}
+                            onChange={(e) => {
+                              const next: [string, string, string] = [
+                                colors[0],
+                                colors[1],
+                                colors[2],
+                              ];
+                              next[idx] = e.target.value.toUpperCase();
+                              onUpdateConfig((prev) => ({
+                                ...prev,
+                                manufacturerLogoColors: next,
+                              }));
+                            }}
+                            className="h-4 w-5 cursor-pointer border-0 bg-transparent p-0"
+                          />
+                          <span className="font-mono text-[9px]">{current}</span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {config.manufacturer === 'custom' && (
+          <div className="space-y-2.5">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+              Eigenes HST-Logo einfärben
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'none', label: 'Original' },
+                  { id: 'solid', label: 'Einfarbig' },
+                  { id: 'duotone', label: 'Getönt' },
+                ] as const
+              ).map((tm) => (
+                <button
+                  key={tm.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateConfig((prev) => ({
+                      ...prev,
+                      customManufacturerLogoTintMode: tm.id,
+                    }))
+                  }
+                  className={`rounded-md border py-1.5 text-[11px] font-medium transition-colors ${
+                    (config.customManufacturerLogoTintMode ?? 'none') === tm.id
+                      ? 'border-ink bg-ink text-white'
+                      : 'border-hairline text-zinc-600 hover:border-zinc-400'
+                  }`}
+                >
+                  {tm.label}
+                </button>
+              ))}
+            </div>
+            {(config.customManufacturerLogoTintMode ?? 'none') !== 'none' && (
+              <ColorSwatchPicker
+                label="Zielfarbe"
+                value={config.manufacturerLogoColor}
+                onChange={(manufacturerLogoColor) =>
+                  onUpdateConfig((prev) => ({ ...prev, manufacturerLogoColor }))
+                }
+              />
+            )}
+          </div>
         )}
       </div>
 

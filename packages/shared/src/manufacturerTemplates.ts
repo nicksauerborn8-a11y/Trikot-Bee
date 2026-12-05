@@ -238,6 +238,15 @@ export const MANUFACTURER_TEMPLATES: readonly ManufacturerTemplate[] = [
   },
 ] as const;
 
+function getContrastingLogoColor(baseHex: string): string {
+  const hex = baseHex.replace('#', '');
+  const r = parseInt(hex.slice(0, 2), 16) || 0;
+  const g = parseInt(hex.slice(2, 4), 16) || 0;
+  const b = parseInt(hex.slice(4, 6), 16) || 0;
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  return luma < 140 ? '#FFFFFF' : '#111111';
+}
+
 export function applyManufacturerTemplate(
   config: DesignConfig,
   manufacturerId: ManufacturerId
@@ -245,10 +254,16 @@ export function applyManufacturerTemplate(
   const tpl = MANUFACTURER_TEMPLATES.find((t) => t.id === manufacturerId);
   if (!tpl) return config;
 
+  const autoContrastColor =
+    config.manufacturerLogoColor.toLowerCase() === config.baseColor.toLowerCase()
+      ? getContrastingLogoColor(config.baseColor)
+      : config.manufacturerLogoColor;
+
   if (manufacturerId === 'custom') {
     return {
       ...config,
       manufacturer: 'custom',
+      manufacturerLogoColor: autoContrastColor,
       manufacturerLogoPosition:
         config.manufacturerLogoPosition === 'hidden'
           ? 'chest_right'
@@ -264,6 +279,7 @@ export function applyManufacturerTemplate(
     sidePanel: tpl.defaults.sidePanel,
     collarTrim: tpl.defaults.collarTrim,
     cuffTrim: tpl.defaults.cuffTrim,
+    manufacturerLogoColor: autoContrastColor,
     manufacturerLogoPosition:
       tpl.id === 'none'
         ? 'hidden'
@@ -280,12 +296,21 @@ export interface KitPreset {
   config: Partial<DesignConfig>;
 }
 
+const PRESET_RESET = {
+  manufacturerLogoMode: 'mono' as const,
+  manufacturerLogoScale: 1,
+  manufacturerLogoOffsetX: 0,
+  manufacturerLogoOffsetY: 0,
+  sleevePattern: false,
+};
+
 export const KIT_PRESETS: readonly KitPreset[] = [
   {
     id: 'adidas-classic-home',
     name: '3-Streifen Klassik',
     subtitle: 'Weiß / Schwarz / Gold',
     config: {
+      ...PRESET_RESET,
       cut: 'set-in',
       manufacturer: 'adidas',
       baseColor: '#FFFFFF',
@@ -305,10 +330,64 @@ export const KIT_PRESETS: readonly KitPreset[] = [
     },
   },
   {
+    id: 'mexico-aztec',
+    name: 'Mexiko Azteken',
+    subtitle: 'Schwarz / Grün / Rot',
+    config: {
+      ...PRESET_RESET,
+      cut: 'overlap-v',
+      manufacturer: 'adidas-originals',
+      manufacturerLogoMode: 'multicolor',
+      manufacturerLogoColors: ['#00893D', '#FFFFFF', '#DC2626'],
+      manufacturerLogoColor: '#FFFFFF',
+      manufacturerLogoPosition: 'chest_right',
+      baseColor: '#111111',
+      sleeveColor: '#111111',
+      accentColor: '#27272A',
+      secondaryAccentColor: '#3F3F46',
+      collarColor: '#111111',
+      cuffColor: '#111111',
+      trimColor: '#00893D',
+      shoulderTrim: 'three-stripes',
+      sidePanel: 'none',
+      collarTrim: 'tipped',
+      cuffTrim: 'striped',
+      pattern: 'aztec',
+      sleevePattern: true,
+    },
+  },
+  {
+    id: 'germany-tricolor',
+    name: 'Deutschland 3-Farb',
+    subtitle: 'Weiß / Schwarz-Rot-Gold',
+    config: {
+      ...PRESET_RESET,
+      cut: 'v-neck',
+      manufacturer: 'adidas',
+      manufacturerLogoMode: 'multicolor',
+      manufacturerLogoColors: ['#111111', '#DC2626', '#EAB308'],
+      manufacturerLogoColor: '#111111',
+      manufacturerLogoPosition: 'chest_right',
+      baseColor: '#FFFFFF',
+      sleeveColor: '#FFFFFF',
+      accentColor: '#111111',
+      secondaryAccentColor: '#DC2626',
+      collarColor: '#111111',
+      cuffColor: '#111111',
+      trimColor: '#111111',
+      shoulderTrim: 'three-stripes',
+      sidePanel: 'curved',
+      collarTrim: 'tipped',
+      cuffTrim: 'striped',
+      pattern: 'double-sash',
+    },
+  },
+  {
     id: 'chest-hoop-heritage',
     name: 'Tradition Brustring',
     subtitle: 'Weiß / Rot (Polo)',
     config: {
+      ...PRESET_RESET,
       cut: 'polo',
       manufacturer: 'adidas-originals',
       baseColor: '#FFFFFF',
@@ -318,7 +397,7 @@ export const KIT_PRESETS: readonly KitPreset[] = [
       collarColor: '#FFFFFF',
       cuffColor: '#DC2626',
       trimColor: '#DC2626',
-      manufacturerLogoColor: '#DC2626',
+      manufacturerLogoColor: '#FFFFFF',
       manufacturerLogoPosition: 'chest_right',
       shoulderTrim: 'three-stripes',
       sidePanel: 'none',
@@ -332,6 +411,7 @@ export const KIT_PRESETS: readonly KitPreset[] = [
     name: 'Mittelband Pro',
     subtitle: 'Weiß / Rot Mittelbalken',
     config: {
+      ...PRESET_RESET,
       cut: 'v-neck',
       manufacturer: 'adidas',
       baseColor: '#FFFFFF',
@@ -355,6 +435,7 @@ export const KIT_PRESETS: readonly KitPreset[] = [
     name: 'Schachbrett',
     subtitle: 'Rot / Weiß / Marine',
     config: {
+      ...PRESET_RESET,
       cut: 'set-in',
       manufacturer: 'nike',
       baseColor: '#FFFFFF',
@@ -375,10 +456,60 @@ export const KIT_PRESETS: readonly KitPreset[] = [
     },
   },
   {
+    id: 'retro-tartan',
+    name: 'Highland Tartan',
+    subtitle: 'Marine / Grün / Gold',
+    config: {
+      ...PRESET_RESET,
+      cut: 'overlap-v',
+      manufacturer: 'umbro',
+      baseColor: '#1E3A5F',
+      sleeveColor: '#1E3A5F',
+      accentColor: '#0F766E',
+      secondaryAccentColor: '#EAB308',
+      collarColor: '#FFFFFF',
+      cuffColor: '#FFFFFF',
+      trimColor: '#EAB308',
+      manufacturerLogoColor: '#FFFFFF',
+      manufacturerLogoPosition: 'chest_right',
+      shoulderTrim: 'none',
+      sidePanel: 'none',
+      collarTrim: 'tipped',
+      cuffTrim: 'diamond-tape',
+      pattern: 'tartan',
+    },
+  },
+  {
+    id: 'electric-pulse',
+    name: 'Electric Pulse',
+    subtitle: 'Anthrazit / Violett-Blitz',
+    config: {
+      ...PRESET_RESET,
+      cut: 'v-neck',
+      manufacturer: 'nike',
+      baseColor: '#111111',
+      sleeveColor: '#111111',
+      accentColor: '#7C3AED',
+      secondaryAccentColor: '#FFFFFF',
+      collarColor: '#7C3AED',
+      cuffColor: '#7C3AED',
+      trimColor: '#7C3AED',
+      manufacturerLogoColor: '#FFFFFF',
+      manufacturerLogoPosition: 'chest_right',
+      shoulderTrim: 'piping',
+      sidePanel: 'mesh-vent',
+      collarTrim: 'solid',
+      cuffTrim: 'solid',
+      pattern: 'lightning',
+      sleevePattern: true,
+    },
+  },
+  {
     id: 'hummel-chevrons',
     name: 'Retro Chevrons',
     subtitle: 'Dunkelgrün / Gold',
     config: {
+      ...PRESET_RESET,
       cut: 'v-neck',
       manufacturer: 'hummel',
       baseColor: '#0F766E',
@@ -402,6 +533,7 @@ export const KIT_PRESETS: readonly KitPreset[] = [
     name: 'Formstrip Night',
     subtitle: 'Marine / Cyan-Gold',
     config: {
+      ...PRESET_RESET,
       cut: 'raglan',
       manufacturer: 'puma',
       baseColor: '#1E3A5F',
@@ -425,6 +557,7 @@ export const KIT_PRESETS: readonly KitPreset[] = [
     name: 'Banda Azzurro',
     subtitle: 'Royalblau / Weiß',
     config: {
+      ...PRESET_RESET,
       cut: 'set-in',
       manufacturer: 'kappa',
       baseColor: '#1D4ED8',
@@ -448,6 +581,7 @@ export const KIT_PRESETS: readonly KitPreset[] = [
     name: 'Trikot-Bee Edition',
     subtitle: 'Anthrazit / Honig-Gold',
     config: {
+      ...PRESET_RESET,
       cut: 'set-in',
       manufacturer: 'none',
       baseColor: '#111111',

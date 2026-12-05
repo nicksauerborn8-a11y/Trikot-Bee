@@ -316,6 +316,65 @@ export function trimTransparentBounds(img: PixelBuffer, padding = 0): PixelBuffe
   return { data: out, width: newW, height: newH };
 }
 
+/**
+ * Recolors non-transparent pixels to a target hex color ('solid' flat silhouette or 'duotone' preserving shading).
+ */
+export function recolorImagePixels(
+  img: PixelBuffer,
+  hexColor: string,
+  mode: 'solid' | 'duotone'
+): PixelBuffer {
+  const clean = /^#[0-9A-Fa-f]{6}$/.test(hexColor) ? hexColor.slice(1) : '111111';
+  const tr = parseInt(clean.slice(0, 2), 16);
+  const tg = parseInt(clean.slice(2, 4), 16);
+  const tb = parseInt(clean.slice(4, 6), 16);
+
+  const out = new Uint8ClampedArray(img.data);
+  for (let i = 0; i < out.length; i += 4) {
+    if (out[i + 3]! === 0) continue;
+    if (mode === 'solid') {
+      out[i] = tr;
+      out[i + 1] = tg;
+      out[i + 2] = tb;
+    } else {
+      const lum = (0.299 * out[i]! + 0.587 * out[i + 1]! + 0.114 * out[i + 2]!) / 255;
+      const factor = 0.25 + 0.95 * lum;
+      out[i] = clampByte(tr * factor);
+      out[i + 1] = clampByte(tg * factor);
+      out[i + 2] = clampByte(tb * factor);
+    }
+  }
+  return { data: out, width: img.width, height: img.height };
+}
+
+/**
+ * Renders a recolored copy of an HTMLImageElement onto an offscreen canvas.
+ */
+export function tintImageElement(
+  img: HTMLImageElement,
+  hexColor: string,
+  mode: 'solid' | 'duotone'
+): HTMLCanvasElement {
+  const w = img.naturalWidth || img.width || 1;
+  const h = img.naturalHeight || img.height || 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  ctx.drawImage(img, 0, 0, w, h);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const recolored = recolorImagePixels(
+    { data: imgData.data, width: w, height: h },
+    hexColor,
+    mode
+  );
+  imgData.data.set(recolored.data);
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}
+
 function loadHtmlImage(src: string, useCors: boolean): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();

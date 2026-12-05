@@ -44,4 +44,33 @@ describe('manufacturerLogos', () => {
     expect(getManufacturerSvg('custom', '#111111')).toBeNull();
     expect(getManufacturerDataUrl('none', '#111111')).toBeNull();
   });
+
+  it('supports 3-color multicolor mode across all 17 built-in brands', () => {
+    const tri: [string, string, string] = ['#00893D', '#FFFFFF', '#DC2626'];
+    for (const id of BUILTIN_BRANDS) {
+      const svg = getManufacturerSvg(id, '#111111', {
+        mode: 'multicolor',
+        colors: tri,
+      });
+      expect(svg).not.toBeNull();
+      expect(svg).toContain('#00893D');
+      expect(svg).toContain('#FFFFFF');
+      expect(svg).toContain('#DC2626');
+    }
+
+    const adidasMulti = getManufacturerSvg('adidas', '#111111', {
+      mode: 'multicolor',
+      colors: tri,
+    });
+    expect(adidasMulti).toContain('fill="#00893D"');
+    expect(adidasMulti).toContain('fill="#FFFFFF"');
+    expect(adidasMulti).toContain('fill="#DC2626"');
+
+    const trefoilMulti = getManufacturerSvg('adidas-originals', '#111111', {
+      mode: 'multicolor',
+      colors: tri,
+    });
+    expect(trefoilMulti).toContain('linearGradient');
+    expect(trefoilMulti).toContain('url(#mfg-tri)');
+  });
 });

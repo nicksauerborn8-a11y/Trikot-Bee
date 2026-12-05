@@ -6,7 +6,7 @@ import {
   getNeckRimPoint,
 } from '../engine/proceduralJersey';
 
-const ALL_CUTS: JerseyCut[] = ['set-in', 'raglan', 'polo', 'v-neck', 'long-sleeve'];
+const ALL_CUTS: JerseyCut[] = ['set-in', 'raglan', 'polo', 'v-neck', 'overlap-v', 'long-sleeve'];
 
 function makeTestMaterials() {
   const outer = new THREE.MeshStandardMaterial({ side: THREE.FrontSide });
@@ -137,7 +137,7 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
         // Check outer-top shoulder ridge vertex at sleeve root (maximum y among root ring vertices)
         let rootMaxY = -Infinity;
         let rootTopX = 0;
-        for (let i = 0; i < 29 && i < sPos.count; i++) {
+        for (let i = 0; i < 33 && i < sPos.count; i++) {
           if (sPos.getY(i) > rootMaxY) {
             rootMaxY = sPos.getY(i);
             rootTopX = sPos.getX(i);
@@ -193,5 +193,61 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
       }
     }
     expect(Math.abs(bestU - 0.25)).toBeLessThan(0.06);
+  });
+
+  it('forms a genuine sharp V-point for v-neck and crossover overlap bands for overlap-v', () => {
+    const { outer, inner } = makeTestMaterials();
+
+    const vCenter = getNeckRimPoint(Math.PI / 2, 'v-neck');
+    const vSide = getNeckRimPoint(Math.PI / 2 + 0.14, 'v-neck');
+    const crewCenter = getNeckRimPoint(Math.PI / 2, 'set-in');
+    const crewSide = getNeckRimPoint(Math.PI / 2 + 0.14, 'set-in');
+
+    // Sharp V rises steeply away from the center apex, whereas crew neck is flat at PI/2
+    expect(vCenter.y).toBeLessThan(crewCenter.y - 0.06);
+    expect(vSide.y - vCenter.y).toBeGreaterThan((crewSide.y - crewCenter.y) * 3);
+
+    const overlapGroup = buildProceduralJerseyGroup('overlap-v', outer, inner);
+    const overlapCollar = overlapGroup.getObjectByName('overlap_v_collar');
+    expect(overlapCollar).toBeDefined();
+
+    const box = new THREE.Box3().setFromObject(overlapCollar!);
+    expect(Number.isFinite(box.min.y)).toBe(true);
+    expect(Number.isFinite(box.max.z)).toBe(true);
+    expect(box.max.z).toBeGreaterThan(0.08);
+  });
+
+  it('aligns sleeve outer-top ridge Z closely with torso shoulder seam Z for continuous stripes', () => {
+    const { outer, inner } = makeTestMaterials();
+    const group = buildProceduralJerseyGroup('set-in', outer, inner);
+    const torso = group.getObjectByName('torso') as THREE.Mesh;
+    const rightSleeve = group.getObjectByName('sleeve_right') as THREE.Mesh;
+
+    const sPos = rightSleeve.geometry.getAttribute('position') as THREE.BufferAttribute;
+    let bestZ = 0;
+    let bestY = -Infinity;
+    for (let i = 0; i < 33 && i < sPos.count; i++) {
+      if (sPos.getY(i) > bestY) {
+        bestY = sPos.getY(i);
+        bestZ = sPos.getZ(i);
+      }
+    }
+
+    const tPos = torso.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const tUv = torso.geometry.getAttribute('uv') as THREE.BufferAttribute;
+    let nearestTorsoZ = 0;
+    let minDist = Infinity;
+    for (let i = 0; i < tPos.count; i++) {
+      const u = tUv.getX(i);
+      const isRightShoulderSeam = Math.abs(u - 0.48) < 0.005 || Math.abs(u - 0.52) < 0.005;
+      if (isRightShoulderSeam && tPos.getY(i) > 0.35) {
+        const d = Math.abs(tPos.getY(i) - bestY);
+        if (d < minDist) {
+          minDist = d;
+          nearestTorsoZ = tPos.getZ(i);
+        }
+      }
+    }
+    expect(Math.abs(bestZ - nearestTorsoZ)).toBeLessThan(0.012);
   });
 });

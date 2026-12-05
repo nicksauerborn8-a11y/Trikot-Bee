@@ -45,9 +45,19 @@ export function getNeckRimPoint(theta: number, cut: JerseyCut): THREE.Vector3 {
 
   let drop = 0;
   if (sinT > 0) {
-    const frontDropMax = cut === 'v-neck' ? 0.145 : cut === 'polo' ? 0.11 : 0.076;
-    const frontPow = cut === 'v-neck' ? 1.15 : cut === 'polo' ? 1.35 : 1.8;
-    drop = Math.pow(sinT, frontPow) * frontDropMax;
+    if (cut === 'v-neck') {
+      const d = Math.min(1, Math.abs(theta - Math.PI / 2) / (Math.PI / 2));
+      const vShape = Math.max(0, 1 - d * 1.15);
+      drop = vShape * 0.178;
+    } else if (cut === 'overlap-v') {
+      const d = Math.min(1, Math.abs(theta - Math.PI / 2) / (Math.PI / 2));
+      const vShape = Math.max(0, 1 - d * 1.05);
+      drop = Math.pow(vShape, 1.1) * 0.138;
+    } else {
+      const frontDropMax = cut === 'polo' ? 0.11 : 0.076;
+      const frontPow = cut === 'polo' ? 1.35 : 1.8;
+      drop = Math.pow(sinT, frontPow) * frontDropMax;
+    }
   } else {
     drop = Math.pow(-sinT, 1.9) * 0.022;
   }
@@ -167,7 +177,7 @@ function buildTorsoGeometry(cut: JerseyCut, radialSegs = 64, heightSegs = 42): T
 function buildSleeveGeometry(
   side: 'left' | 'right',
   cut: JerseyCut,
-  radialSegs = 28,
+  radialSegs = 32,
   lengthSegs?: number
 ): THREE.BufferGeometry {
   const isLong = cut === 'long-sleeve';
@@ -179,9 +189,9 @@ function buildSleeveGeometry(
   const indices: number[] = [];
 
   const dir = side === 'right' ? 1 : -1;
-  // Root center tucked neatly inside the broad torso shoulder (rx~0.35 at y~0.48)
-  const shoulderX = dir * 0.268;
-  const shoulderY = 0.376;
+  // Root center tucked neatly inside the broad torso shoulder so stripes flow seamlessly
+  const shoulderX = dir * 0.272;
+  const shoulderY = 0.382;
 
   for (let il = 0; il <= segsL; il++) {
     const t = il / segsL;
@@ -189,13 +199,14 @@ function buildSleeveGeometry(
       ? THREE.MathUtils.lerp(0.58, 1.08, Math.pow(t, 0.8))
       : THREE.MathUtils.lerp(0.56, 0.8, t);
 
-    const radiusY = THREE.MathUtils.lerp(0.118, isLong ? 0.08 : 0.106, Math.pow(t, 0.85));
-    const radiusZ = THREE.MathUtils.lerp(0.114, isLong ? 0.078 : 0.104, Math.pow(t, 0.85));
+    const rootEase = t < 0.18 ? THREE.MathUtils.lerp(0.95, 1, t / 0.18) : 1;
+    const radiusY = THREE.MathUtils.lerp(0.116, isLong ? 0.08 : 0.106, Math.pow(t, 0.85)) * rootEase;
+    const radiusZ = THREE.MathUtils.lerp(0.112, isLong ? 0.078 : 0.104, Math.pow(t, 0.85)) * rootEase;
 
     const bend = isLong ? Math.sin(t * Math.PI) * 0.03 : Math.sin(t * Math.PI) * 0.004;
     const cx = shoulderX + dir * Math.cos(angleDown) * (t * length);
     const cy = shoulderY - Math.sin(angleDown) * (t * length);
-    const cz = 0.005 + bend;
+    const cz = THREE.MathUtils.lerp(0.007, 0.005, t) + bend;
 
     const perp1X = dir * Math.sin(angleDown);
     const perp1Y = Math.cos(angleDown);
@@ -248,8 +259,9 @@ function buildSleeveGeometry(
  */
 function buildCollarGeometry(cut: JerseyCut): THREE.BufferGeometry {
   const isPolo = cut === 'polo';
-  const tubeRadius = isPolo ? 0.025 : 0.02;
-  const segs = 56;
+  const isSharpV = cut === 'v-neck';
+  const tubeRadius = isPolo ? 0.025 : isSharpV ? 0.017 : 0.02;
+  const segs = isSharpV ? 72 : 56;
   const tubeSegs = 12;
 
   const positions: number[] = [];
@@ -273,10 +285,10 @@ function buildCollarGeometry(cut: JerseyCut): THREE.BufferGeometry {
     for (let j = 0; j <= tubeSegs; j++) {
       const tv = j / tubeSegs;
       const phi = tv * Math.PI * 2;
-      const offsetR = Math.cos(phi) * tubeRadius + poloFlare * Math.max(0, Math.cos(phi));
-      const offsetY = Math.sin(phi) * (isPolo ? tubeRadius * 1.25 : tubeRadius * 0.9);
+      const offsetR = Math.cos(phi) * tubeRadius * 0.92 + poloFlare * Math.max(0, Math.cos(phi));
+      const offsetY = Math.sin(phi) * (isPolo ? tubeRadius * 1.15 : tubeRadius * 0.72);
 
-      positions.push(rim.x + rx * offsetR, rim.y + offsetY + (isPolo ? 0.008 : 0.003), rim.z + rz * offsetR);
+      positions.push(rim.x + rx * offsetR, rim.y + offsetY + (isPolo ? 0.006 : 0.001), rim.z + rz * offsetR);
       uvs.push(0.05 + s * 0.9, 0.012 + tv * 0.042);
     }
   }
@@ -421,6 +433,71 @@ export function buildProceduralJerseyGroup(
     }
 
     group.add(placketGroup);
+  }
+
+  if (cut === 'overlap-v') {
+    const overlapGroup = new THREE.Group();
+    overlapGroup.name = 'overlap_v_collar';
+
+    const buildWing = (thetaStart: number, thetaEnd: number, zFrontOffset: number) => {
+      const segs = 18;
+      const tubeSegs = 10;
+      const tubeRadius = 0.022;
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+
+      for (let i = 0; i <= segs; i++) {
+        const s = i / segs;
+        const theta = THREE.MathUtils.lerp(thetaStart, thetaEnd, s);
+        const rim = getNeckRimPoint(theta, 'overlap-v');
+        const len = Math.hypot(Math.cos(theta), Math.sin(theta)) || 1;
+        const rx = Math.cos(theta) / len;
+        const rz = Math.sin(theta) / len;
+        const tipFade = Math.sin(s * Math.PI * 0.78 + 0.08) * 0.95;
+
+        for (let j = 0; j <= tubeSegs; j++) {
+          const tv = j / tubeSegs;
+          const phi = tv * Math.PI * 2;
+          const offsetR = Math.cos(phi) * tubeRadius * tipFade;
+          const offsetY = Math.sin(phi) * tubeRadius * 0.85 * tipFade;
+          const zShift = zFrontOffset * Math.pow(s, 1.15);
+          positions.push(
+            rim.x + rx * offsetR,
+            rim.y + offsetY - s * 0.004,
+            rim.z + rz * offsetR + zShift
+          );
+          uvs.push(0.15 + s * 0.7, 0.012 + tv * 0.042);
+        }
+      }
+
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < tubeSegs; j++) {
+          const a = i * (tubeSegs + 1) + j;
+          const b = a + 1;
+          const c = a + (tubeSegs + 1);
+          const d = c + 1;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(addUv2(geo), material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return mesh;
+    };
+
+    // Under-wing from right shoulder across front apex; top-wing overlapping in front from left shoulder
+    overlapGroup.add(
+      buildWing(Math.PI * 0.78, Math.PI * 0.44, 0.002),
+      buildWing(Math.PI * 0.22, Math.PI * 0.56, 0.009)
+    );
+    group.add(overlapGroup);
   }
 
   return group;

@@ -155,21 +155,68 @@ const BRAND_VECTORS: Record<Exclude<ManufacturerId, 'none' | 'custom'>, VectorLo
   }
 };
 
+export interface ManufacturerSvgOptions {
+  mode?: 'mono' | 'multicolor';
+  colors?: readonly [string, string, string];
+}
+
+function sanitizeHex(color: string, fallback = '#111111'): string {
+  return /^#[0-9A-Fa-f]{6}$/.test(color) ? color : fallback;
+}
+
 /**
- * Generates monochrome vector SVGs for all 17 built-in kit manufacturers.
+ * Generates monochrome or 3-color vector SVGs for all 17 built-in kit manufacturers.
  * Returns null for 'none' (no mark) and 'custom' (user-uploaded HST logo).
  */
-export function getManufacturerSvg(id: ManufacturerId, color: string): string | null {
+export function getManufacturerSvg(
+  id: ManufacturerId,
+  color: string,
+  options?: ManufacturerSvgOptions
+): string | null {
   if (id === 'none' || id === 'custom') return null;
   const def = BRAND_VECTORS[id];
   if (!def) return null;
-  const c = /^#[0-9A-Fa-f]{6}$/.test(color) ? color : '#111111';
+
+  const w = def.width * 2;
+  const h = def.height * 2;
+
+  if (options?.mode === 'multicolor') {
+    const c1 = sanitizeHex(options.colors?.[0] ?? '#00893D', '#00893D');
+    const c2 = sanitizeHex(options.colors?.[1] ?? '#FFFFFF', '#FFFFFF');
+    const c3 = sanitizeHex(options.colors?.[2] ?? '#DC2626', '#DC2626');
+
+    if (id === 'adidas') {
+      // Split the 3 Adidas mountain bars into individual path elements colored c1, c2, c3
+      const subPaths = def.paths[0]!
+        .split(/(?=[mM])/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (subPaths.length === 3) {
+        // Paths in BRAND_VECTORS.adidas go tall-right -> mid -> small-left; reverse so c1=left, c2=mid, c3=right
+        const barColors = [c3, c2, c1];
+        const coloredPaths = subPaths
+          .map((d, idx) => `<path d="${d}" fill="${barColors[idx]}"/>`)
+          .join('');
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${def.viewBox}" fill-rule="evenodd" clip-rule="evenodd">${coloredPaths}</svg>`;
+      }
+    }
+
+    const gradDef = `<defs><linearGradient id="mfg-tri" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="${c1}"/><stop offset="33.3%" stop-color="${c1}"/><stop offset="33.3%" stop-color="${c2}"/><stop offset="66.6%" stop-color="${c2}"/><stop offset="66.6%" stop-color="${c3}"/><stop offset="100%" stop-color="${c3}"/></linearGradient></defs>`;
+    const pathsXml = def.paths.map((d) => `<path d="${d}" fill="url(#mfg-tri)"/>`).join('');
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${def.viewBox}" fill-rule="evenodd" clip-rule="evenodd">${gradDef}${pathsXml}</svg>`;
+  }
+
+  const c = sanitizeHex(color);
   const pathsXml = def.paths.map((d) => `<path d="${d}"/>`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${def.width * 2}" height="${def.height * 2}" viewBox="${def.viewBox}" fill="${c}" fill-rule="evenodd" clip-rule="evenodd">${pathsXml}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${def.viewBox}" fill="${c}" fill-rule="evenodd" clip-rule="evenodd">${pathsXml}</svg>`;
 }
 
-export function getManufacturerDataUrl(id: ManufacturerId, color: string): string | null {
-  const svg = getManufacturerSvg(id, color);
+export function getManufacturerDataUrl(
+  id: ManufacturerId,
+  color: string,
+  options?: ManufacturerSvgOptions
+): string | null {
+  const svg = getManufacturerSvg(id, color, options);
   if (!svg) return null;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }

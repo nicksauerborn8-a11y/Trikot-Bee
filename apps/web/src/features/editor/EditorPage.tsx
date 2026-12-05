@@ -3,10 +3,13 @@ import {
   Check,
   Globe,
   Lock,
+  Plus,
   Redo2,
   RotateCcw,
   Save,
   Sparkles,
+  Trash2,
+  Type,
   Undo2,
   Upload,
 } from 'lucide-react';
@@ -14,11 +17,14 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import {
   DEFAULT_UV_ZONES,
   KIT_PRESETS,
+  type CustomText,
   type FontFamily,
   type JerseyCut,
   type LogoPlacement,
   type LogoZoneId,
   type PatternType,
+  type TextDecoration,
+  type TextZoneId,
 } from '@trikot-bee/shared';
 import {
   useCreateDesignMutation,
@@ -47,10 +53,11 @@ import { ManufacturerPanel } from './ManufacturerPanel';
 type InspectorTab = 'cut' | 'brand' | 'colors' | 'logos' | 'back';
 
 const CUT_OPTIONS: Array<{ id: JerseyCut; label: string; desc: string }> = [
-  { id: 'set-in', label: 'Set-In', desc: 'Klassische Schulternaht' },
+  { id: 'set-in', label: 'Rundhals (Set-In)', desc: 'Klassischer Rundkragen & Schulternaht' },
+  { id: 'v-neck', label: 'V-Ausschnitt', desc: 'Echter spitzer V-Kragen' },
+  { id: 'overlap-v', label: 'Überlappender V-Kragen', desc: 'Sportlicher Crossover-Kragen' },
   { id: 'raglan', label: 'Raglan', desc: 'Kontrast-Ärmelansatz' },
   { id: 'polo', label: 'Polo', desc: 'Strukturierter Kragen & Knopfleiste' },
-  { id: 'v-neck', label: 'V-Ausschnitt', desc: 'Moderner V-Kragen' },
   { id: 'long-sleeve', label: 'Langarm', desc: 'Winter / Auswärts' },
 ];
 
@@ -64,9 +71,21 @@ const PATTERN_OPTIONS: Array<{ id: PatternType; label: string }> = [
   { id: 'half-and-half', label: 'Geteilt' },
   { id: 'quarters', label: 'Viertel' },
   { id: 'sash', label: 'Schärpe' },
+  { id: 'double-sash', label: 'Doppel-Schärpe' },
   { id: 'diagonal-stripes', label: 'Diagonal' },
+  { id: 'fade-stripes', label: 'Fade-Streifen' },
   { id: 'chevron', label: 'Chevron' },
   { id: 'checkerboard', label: 'Schachbrett' },
+  { id: 'diamond-grid', label: 'Rautengitter' },
+  { id: 'argyle', label: 'Argyle' },
+  { id: 'tartan', label: 'Tartan / Karo' },
+  { id: 'aztec', label: 'Azteken / Maya' },
+  { id: 'radial-burst', label: 'Strahlenkranz' },
+  { id: 'lightning', label: 'Blitze' },
+  { id: 'flame', label: 'Flammen' },
+  { id: 'soundwave', label: 'Soundwave' },
+  { id: 'topography', label: 'Topografie' },
+  { id: 'pixel-fade', label: 'Pixel-Fade' },
   { id: 'gradient', label: 'Verlauf' },
   { id: 'honeycomb', label: 'Wabe (BEE)' },
   { id: 'camo-geo', label: 'Geo-Camo' },
@@ -78,9 +97,42 @@ const PATTERN_OPTIONS: Array<{ id: PatternType; label: string }> = [
 const FONT_OPTIONS: FontFamily[] = [
   'Oswald',
   'Bebas Neue',
+  'Anton',
+  'Teko',
+  'Russo One',
+  'Chakra Petch',
+  'Barlow Condensed',
+  'Montserrat',
   'Space Grotesk',
   'Inter',
   'JetBrains Mono',
+  'Playfair Display',
+  'Cinzel',
+  'Bangers',
+  'Permanent Marker',
+  'Black Ops One',
+];
+
+const DECORATION_OPTIONS: Array<{ id: TextDecoration; label: string }> = [
+  { id: 'none', label: 'Pur' },
+  { id: 'shadow', label: '3D-Schatten' },
+  { id: 'double-outline', label: 'Doppelkontur' },
+  { id: 'inline', label: 'Inline' },
+  { id: 'curved-arch', label: 'Bogen' },
+  { id: 'banner', label: 'Banner' },
+  { id: 'underline-stars', label: 'Sterne' },
+];
+
+const TEXT_ZONE_OPTIONS: Array<{ id: TextZoneId; label: string }> = [
+  { id: 'front_free', label: 'Vorderseite frei' },
+  { id: 'back_free', label: 'Rückseite frei' },
+  { id: 'chest_center', label: 'Brust Mitte' },
+  { id: 'chest_left', label: 'Brust links' },
+  { id: 'chest_right', label: 'Brust rechts' },
+  { id: 'sleeve_left', label: 'Ärmel links' },
+  { id: 'sleeve_right', label: 'Ärmel rechts' },
+  { id: 'neck_back', label: 'Nacken' },
+  { id: 'back_lower', label: 'Rücken unten' },
 ];
 
 function toUploadFile(blob: Blob, originalName: string, mimeType: 'image/webp' | 'image/png'): File {
@@ -135,6 +187,9 @@ export function EditorPage() {
     updateLogo,
     removeLogo,
     moveLogoLayer,
+    addCustomText,
+    updateCustomText,
+    removeCustomText,
     undo,
     redo,
     resetDesign,
@@ -266,6 +321,7 @@ export function EditorPage() {
             scale: 1,
             rotation: 0,
             opacity: 1,
+            tintMode: 'none',
           });
           placedCount++;
           lastProcessedStatus = processed.backgroundRemoved
@@ -692,7 +748,7 @@ export function EditorPage() {
               { id: 'brand', label: 'Marke' },
               { id: 'colors', label: 'Design' },
               { id: 'logos', label: 'Logos' },
-              { id: 'back', label: 'Rücken' },
+              { id: 'back', label: 'Texte' },
             ] as const
           ).map((item) => (
             <button
@@ -997,6 +1053,7 @@ export function EditorPage() {
                   scale: 1,
                   rotation: 0,
                   opacity: 1,
+                  tintMode: 'none',
                 })
               }
               logos={config.logos}
@@ -1113,18 +1170,21 @@ export function EditorPage() {
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <label className="space-y-1 text-[11px] text-zinc-500">
                   <span className="flex justify-between">
-                    Kontur <span className="font-mono">{config.back.strokeWidth}px</span>
+                    Name Größe{' '}
+                    <span className="font-mono">
+                      {(config.back.nameScale ?? 1).toFixed(1)}×
+                    </span>
                   </span>
                   <input
                     type="range"
-                    min={0}
-                    max={6}
-                    step={1}
-                    value={config.back.strokeWidth}
+                    min={0.6}
+                    max={1.6}
+                    step={0.1}
+                    value={config.back.nameScale ?? 1}
                     onChange={(e) =>
                       updateConfig((prev) => ({
                         ...prev,
-                        back: { ...prev.back, strokeWidth: Number(e.target.value) },
+                        back: { ...prev.back, nameScale: Number(e.target.value) },
                       }))
                     }
                     className="w-full"
@@ -1133,15 +1193,15 @@ export function EditorPage() {
 
                 <label className="space-y-1 text-[11px] text-zinc-500">
                   <span className="flex justify-between">
-                    Größe{' '}
+                    Nummer Größe{' '}
                     <span className="font-mono">
                       {config.back.numberScale.toFixed(1)}×
                     </span>
                   </span>
                   <input
                     type="range"
-                    min={0.7}
-                    max={1.3}
+                    min={0.6}
+                    max={1.4}
                     step={0.1}
                     value={config.back.numberScale}
                     onChange={(e) =>
@@ -1153,6 +1213,53 @@ export function EditorPage() {
                     className="w-full"
                   />
                 </label>
+
+                <label className="col-span-2 space-y-1 text-[11px] text-zinc-500">
+                  <span className="flex justify-between">
+                    Kontur <span className="font-mono">{config.back.strokeWidth}px</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={8}
+                    step={1}
+                    value={config.back.strokeWidth}
+                    onChange={(e) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        back: { ...prev.back, strokeWidth: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  Rückenflock-Verzierung
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {DECORATION_OPTIONS.map((dec) => (
+                    <button
+                      key={dec.id}
+                      type="button"
+                      onClick={() =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          back: { ...prev.back, decoration: dec.id },
+                        }))
+                      }
+                      className={`rounded border px-2 py-1 text-[10px] font-medium transition-colors ${
+                        (config.back.decoration ?? 'none') === dec.id
+                          ? 'border-ink bg-ink text-white'
+                          : 'border-hairline text-zinc-600 hover:border-zinc-400'
+                      }`}
+                    >
+                      {dec.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-3 border-t border-hairline pt-4">
@@ -1189,6 +1296,262 @@ export function EditorPage() {
                     className="w-full rounded-md border border-hairline px-3 py-2 text-xs uppercase text-ink outline-none focus:border-ink"
                   />
                 </div>
+              </div>
+
+              {/* Free Custom Texts Anywhere on Jersey */}
+              <div className="space-y-3 border-t border-hairline pt-4">
+                <div className="flex items-center justify-between">
+                  <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                    <Type className="h-3.5 w-3.5" />
+                    Freie Texte ({(config.customTexts ?? []).length}/12)
+                  </p>
+                  <button
+                    type="button"
+                    disabled={(config.customTexts ?? []).length >= 12}
+                    onClick={() => {
+                      const newItem: CustomText = {
+                        id: crypto.randomUUID(),
+                        text: 'EST. 1900',
+                        zone: 'front_free',
+                        offsetX: 0,
+                        offsetY: 0,
+                        fontSize: 38,
+                        fontFamily: config.back.fontFamily,
+                        color: config.back.textColor,
+                        strokeColor: config.back.strokeColor,
+                        strokeWidth: 0,
+                        rotation: 0,
+                        opacity: 1,
+                        letterSpacing: 40,
+                        decoration: 'none',
+                      };
+                      addCustomText(newItem);
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-ink bg-ink px-2 py-1 text-[10px] font-medium text-white hover:opacity-90 disabled:opacity-40"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Text hinzufügen
+                  </button>
+                </div>
+
+                {(config.customTexts ?? []).length === 0 ? (
+                  <p className="text-[11px] text-zinc-400">
+                    Platziere kleine Sprüche, Initialen oder Jahreszahlen beliebig auf Brust, Rücken oder Ärmeln.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {(config.customTexts ?? []).map((ct) => (
+                      <div
+                        key={ct.id}
+                        className="space-y-2.5 rounded-md border border-hairline p-2.5"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            maxLength={40}
+                            value={ct.text}
+                            onChange={(e) =>
+                              updateCustomText(ct.id, {
+                                text: e.target.value || ' ',
+                              })
+                            }
+                            placeholder="Text…"
+                            className="min-w-0 flex-1 rounded border border-hairline px-2 py-1 text-xs font-medium text-ink outline-none focus:border-ink"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeCustomText(ct.id)}
+                            className="rounded p-1 text-zinc-400 hover:text-red-600"
+                            title="Text löschen"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <select
+                            value={ct.zone}
+                            onChange={(e) =>
+                              updateCustomText(ct.id, {
+                                zone: e.target.value as TextZoneId,
+                                offsetX: 0,
+                                offsetY: 0,
+                              })
+                            }
+                            className="rounded border border-hairline bg-white px-2 py-1 text-[11px] text-ink outline-none"
+                          >
+                            {TEXT_ZONE_OPTIONS.map((z) => (
+                              <option key={z.id} value={z.id}>
+                                {z.label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            value={ct.fontFamily}
+                            onChange={(e) =>
+                              updateCustomText(ct.id, {
+                                fontFamily: e.target.value as FontFamily,
+                              })
+                            }
+                            className="rounded border border-hairline bg-white px-2 py-1 text-[11px] text-ink outline-none"
+                          >
+                            {FONT_OPTIONS.map((f) => (
+                              <option key={f} value={f}>
+                                {f}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1">
+                          {DECORATION_OPTIONS.map((dec) => (
+                            <button
+                              key={dec.id}
+                              type="button"
+                              onClick={() =>
+                                updateCustomText(ct.id, { decoration: dec.id })
+                              }
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                                ct.decoration === dec.id
+                                  ? 'border-ink bg-ink text-white'
+                                  : 'border-hairline text-zinc-600 hover:border-zinc-400'
+                              }`}
+                            >
+                              {dec.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-[10px] text-zinc-500">
+                          <label className="space-y-0.5">
+                            <span className="flex justify-between">
+                              Größe <span className="font-mono">{ct.fontSize}px</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={14}
+                              max={140}
+                              step={2}
+                              value={ct.fontSize}
+                              onChange={(e) =>
+                                updateCustomText(ct.id, {
+                                  fontSize: Number(e.target.value),
+                                })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="flex justify-between">
+                              Drehung <span className="font-mono">{ct.rotation}°</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-180}
+                              max={180}
+                              step={5}
+                              value={ct.rotation}
+                              onChange={(e) =>
+                                updateCustomText(ct.id, {
+                                  rotation: Number(e.target.value),
+                                })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="flex justify-between">
+                              X <span className="font-mono">{ct.offsetX.toFixed(2)}</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-1}
+                              max={1}
+                              step={0.05}
+                              value={ct.offsetX}
+                              onChange={(e) =>
+                                updateCustomText(ct.id, {
+                                  offsetX: Number(e.target.value),
+                                })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="flex justify-between">
+                              Y <span className="font-mono">{ct.offsetY.toFixed(2)}</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-1}
+                              max={1}
+                              step={0.05}
+                              value={ct.offsetY}
+                              onChange={(e) =>
+                                updateCustomText(ct.id, {
+                                  offsetY: Number(e.target.value),
+                                })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5 text-[10px] text-zinc-500">
+                          <label className="space-y-0.5">
+                            <span>Farbe</span>
+                            <div className="flex items-center gap-1 rounded border border-hairline px-1.5 py-0.5">
+                              <input
+                                type="color"
+                                value={ct.color}
+                                onChange={(e) =>
+                                  updateCustomText(ct.id, {
+                                    color: e.target.value.toUpperCase(),
+                                  })
+                                }
+                                className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                              />
+                              <span className="font-mono text-[9px]">{ct.color}</span>
+                            </div>
+                          </label>
+                          <label className="space-y-0.5">
+                            <span>Kontur</span>
+                            <div className="flex items-center gap-1 rounded border border-hairline px-1.5 py-0.5">
+                              <input
+                                type="color"
+                                value={ct.strokeColor}
+                                onChange={(e) =>
+                                  updateCustomText(ct.id, {
+                                    strokeColor: e.target.value.toUpperCase(),
+                                  })
+                                }
+                                className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                              />
+                              <span className="font-mono text-[9px]">{ct.strokeColor}</span>
+                            </div>
+                          </label>
+                          <label className="space-y-0.5">
+                            <span>Stärke {ct.strokeWidth}px</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={8}
+                              step={1}
+                              value={ct.strokeWidth}
+                              onChange={(e) =>
+                                updateCustomText(ct.id, {
+                                  strokeWidth: Number(e.target.value),
+                                })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

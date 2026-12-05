@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { LogoPlacement } from '@trikot-bee/shared';
+import type { CustomText, LogoPlacement } from '@trikot-bee/shared';
 import { useEditorStore } from '../stores/editorStore';
 
 function makeLogo(id: string, zone: LogoPlacement['zone'] = 'chest_left'): LogoPlacement {
@@ -12,6 +12,7 @@ function makeLogo(id: string, zone: LogoPlacement['zone'] = 'chest_left'): LogoP
     scale: 1,
     rotation: 0,
     opacity: 1,
+    tintMode: 'none',
   };
 }
 
@@ -90,5 +91,44 @@ describe('editorStore', () => {
     expect(state.past).toEqual([]);
     expect(state.future).toEqual([]);
     expect(state.isDirty).toBe(false);
+  });
+
+  it('adds, updates, and removes customTexts with undo/redo support', () => {
+    const textItem: CustomText = {
+      id: 'txt-1',
+      text: 'DERBY 2026',
+      zone: 'front_free',
+      offsetX: 0.2,
+      offsetY: -0.3,
+      fontSize: 42,
+      fontFamily: 'Anton',
+      color: '#111111',
+      strokeColor: '#FFFFFF',
+      strokeWidth: 2,
+      rotation: 0,
+      opacity: 1,
+      letterSpacing: 40,
+      decoration: 'banner',
+    };
+
+    useEditorStore.getState().addCustomText(textItem);
+    expect(useEditorStore.getState().config.customTexts).toHaveLength(1);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+
+    useEditorStore.getState().updateCustomText('txt-1', { fontSize: 64, zone: 'sleeve_left' });
+    expect(useEditorStore.getState().config.customTexts[0]?.fontSize).toBe(64);
+    expect(useEditorStore.getState().config.customTexts[0]?.zone).toBe('sleeve_left');
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().config.customTexts[0]?.fontSize).toBe(42);
+
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().config.customTexts[0]?.fontSize).toBe(64);
+
+    useEditorStore.getState().removeCustomText('txt-1');
+    expect(useEditorStore.getState().config.customTexts).toHaveLength(0);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().config.customTexts).toHaveLength(1);
   });
 });

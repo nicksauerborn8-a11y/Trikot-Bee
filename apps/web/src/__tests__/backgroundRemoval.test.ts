@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   detectBorderBackgroundColor,
   hasExistingTransparency,
+  recolorImagePixels,
   removeBackgroundPixels,
   trimTransparentBounds,
   type PixelBuffer,
@@ -215,5 +216,31 @@ describe('trimTransparentBounds', () => {
     expect(cropped.width).toBeGreaterThan(0);
     expect(cropped.height).toBeGreaterThan(0);
     expect(cropped.data.every((v, idx) => (idx % 4 === 3 ? v === 0 : true))).toBe(true);
+  });
+});
+
+describe('recolorImagePixels', () => {
+  it('recolors opaque pixels in solid monochrome mode while preserving transparency', () => {
+    const img = createBuffer(4, 4, [0, 0, 0, 0]);
+    setPixel(img, 1, 1, [20, 30, 40, 255]);
+    setPixel(img, 2, 2, [200, 210, 220, 128]);
+
+    const out = recolorImagePixels(img, '#DC2626', 'solid');
+    expect(getPixel(out, 0, 0)).toEqual([0, 0, 0, 0]);
+    expect(getPixel(out, 1, 1)).toEqual([220, 38, 38, 255]);
+    expect(getPixel(out, 2, 2)).toEqual([220, 38, 38, 128]);
+  });
+
+  it('preserves shading intensity differences in duotone mode', () => {
+    const img = createBuffer(3, 1, [0, 0, 0, 0]);
+    setPixel(img, 0, 0, [30, 30, 30, 255]);
+    setPixel(img, 1, 0, [240, 240, 240, 255]);
+
+    const out = recolorImagePixels(img, '#00893D', 'duotone');
+    const dark = getPixel(out, 0, 0);
+    const light = getPixel(out, 1, 0);
+    expect(light[1]).toBeGreaterThan(dark[1]);
+    expect(light[0]).toBeLessThan(light[1]);
+    expect(getPixel(out, 2, 0)[3]).toBe(0);
   });
 });

@@ -3,11 +3,19 @@ import * as THREE from 'three';
 import {
   DEFAULT_UV_ZONES,
   type DesignConfig,
+  type FontFamily,
+  type LogoTintMode,
+  type TextDecoration,
+  type TextZoneId,
   type UvZones,
 } from '@trikot-bee/shared';
+import { tintImageElement } from './backgroundRemoval';
 import { getManufacturerDataUrl } from './manufacturerLogos';
 
 const TEXTURE_SIZE = 2048;
+// Pre-compensates torso UV-X circumferential stretch vs vertical UV-Y height (~1.98 / 2.67) for true 1:1 proportions
+const TORSO_UV_ASPECT = 0.72;
+const SLEEVE_UV_ASPECT = 0.94;
 
 /**
  * Persistent texture update without reallocating GPU memory.
@@ -27,7 +35,9 @@ export class UvCanvasManager {
   private readonly fabricCanvas: fabric.StaticCanvas;
   public readonly texture: THREE.CanvasTexture;
   private readonly imageCache = new Map<string, HTMLImageElement>();
+  private readonly tintedCache = new Map<string, HTMLCanvasElement>();
   private rafId: number | null = null;
+  private renderSeq = 0;
   private pendingRender: { config: DesignConfig; zones: UvZones } | null = null;
   private disposed = false;
 
@@ -461,6 +471,327 @@ export class UvCanvasManager {
           opacity: patternOpacity,
         })
       );
+    } else if (pattern === 'aztec') {
+      const cell = Math.max(85, 130 * patternScale);
+      const cols = Math.ceil(panelW / cell) + 1;
+      const rows = Math.ceil(panelH / cell) + 1;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = panelX + c * cell;
+          const y = panelY + r * cell;
+          const m = cell * 0.5;
+          const s = cell * 0.24;
+          const col = (r + c) % 3 === 0 ? secondaryAccentColor : accentColor;
+          objects.push(
+            new fabric.Polygon(
+              [
+                { x: x + m, y: y + 6 },
+                { x: x + cell - 6, y: y + m },
+                { x: x + m, y: y + cell - 6 },
+                { x: x + 6, y: y + m },
+              ],
+              {
+                fill: 'transparent',
+                stroke: col,
+                strokeWidth: 7,
+                opacity: patternOpacity * 0.72,
+              }
+            ),
+            new fabric.Polyline(
+              [
+                { x: x + s, y: y + s },
+                { x: x + cell - s, y: y + s },
+                { x: x + cell - s, y: y + cell - s },
+                { x: x + s * 1.45, y: y + cell - s },
+                { x: x + s * 1.45, y: y + m },
+              ],
+              {
+                fill: 'transparent',
+                stroke: accentColor,
+                strokeWidth: 5,
+                opacity: patternOpacity * 0.62,
+              }
+            )
+          );
+        }
+      }
+    } else if (pattern === 'radial-burst') {
+      const cx = panelX + panelW * 0.5;
+      const cy = panelY + panelH * 0.36;
+      const rays = Math.max(12, Math.round(20 / patternScale));
+      const radius = Math.max(panelW, panelH) * 1.1;
+      for (let i = 0; i < rays; i++) {
+        const a0 = (i / rays) * Math.PI * 2;
+        const a1 = ((i + 0.42) / rays) * Math.PI * 2;
+        objects.push(
+          new fabric.Polygon(
+            [
+              { x: cx, y: cy },
+              { x: cx + Math.cos(a0) * radius, y: cy + Math.sin(a0) * radius },
+              { x: cx + Math.cos(a1) * radius, y: cy + Math.sin(a1) * radius },
+            ],
+            {
+              fill: i % 2 === 0 ? accentColor : secondaryAccentColor,
+              opacity: patternOpacity * 0.48,
+            }
+          )
+        );
+      }
+    } else if (pattern === 'diamond-grid') {
+      const step = 96 * patternScale;
+      const cols = Math.ceil(panelW / step) + 2;
+      const rows = Math.ceil(panelH / step) + 2;
+      for (let r = -1; r < rows; r++) {
+        for (let c = -1; c < cols; c++) {
+          const cx = panelX + c * step + (r % 2 === 0 ? 0 : step / 2);
+          const cy = panelY + r * (step * 0.65);
+          objects.push(
+            new fabric.Polygon(
+              [
+                { x: cx, y: cy - step * 0.42 },
+                { x: cx + step * 0.46, y: cy },
+                { x: cx, y: cy + step * 0.42 },
+                { x: cx - step * 0.46, y: cy },
+              ],
+              {
+                fill: (r + c) % 3 === 0 ? accentColor : 'transparent',
+                stroke: (r + c) % 2 === 0 ? secondaryAccentColor : accentColor,
+                strokeWidth: 4,
+                opacity: patternOpacity * ((r + c) % 3 === 0 ? 0.35 : 0.72),
+              }
+            )
+          );
+        }
+      }
+    } else if (pattern === 'lightning') {
+      const bolts = Math.max(3, Math.round(5 / patternScale));
+      const bw = 22 * patternScale;
+      for (let i = 0; i < bolts; i++) {
+        const sx = panelX + ((i + 0.5) / bolts) * panelW;
+        const pts = [
+          { x: sx - 55, y: panelY },
+          { x: sx + 35, y: panelY + panelH * 0.34 },
+          { x: sx - 18, y: panelY + panelH * 0.48 },
+          { x: sx + 78, y: panelY + panelH },
+          { x: sx + 78 - bw, y: panelY + panelH },
+          { x: sx - 42, y: panelY + panelH * 0.49 },
+          { x: sx + 6, y: panelY + panelH * 0.35 },
+          { x: sx - 55 - bw, y: panelY },
+        ];
+        objects.push(
+          new fabric.Polygon(pts, {
+            fill: i % 2 === 0 ? accentColor : secondaryAccentColor,
+            opacity: patternOpacity * 0.85,
+          })
+        );
+      }
+    } else if (pattern === 'double-sash') {
+      const w1 = panelW * 0.14 * patternScale;
+      const w2 = w1 * 0.65;
+      objects.push(
+        new fabric.Polygon(
+          [
+            { x: panelX - 30, y: panelY + panelH * 0.06 },
+            { x: panelX + w1, y: panelY + panelH * 0.06 },
+            { x: panelX + panelW + 30, y: panelY + panelH * 0.88 },
+            { x: panelX + panelW - w1, y: panelY + panelH * 0.88 },
+          ],
+          { fill: accentColor, opacity: patternOpacity }
+        ),
+        new fabric.Polygon(
+          [
+            { x: panelX + w1 + 22, y: panelY + panelH * 0.06 },
+            { x: panelX + w1 + 22 + w2, y: panelY + panelH * 0.06 },
+            { x: panelX + panelW + 52 + w2, y: panelY + panelH * 0.88 },
+            { x: panelX + panelW + 52, y: panelY + panelH * 0.88 },
+          ],
+          { fill: secondaryAccentColor, opacity: patternOpacity * 0.94 }
+        )
+      );
+    } else if (pattern === 'fade-stripes') {
+      const count = Math.max(5, Math.round(9 / patternScale));
+      const step = panelW / count;
+      const grad = new fabric.Gradient({
+        type: 'linear',
+        gradientUnits: 'pixels',
+        coords: { x1: 0, y1: 0, x2: 0, y2: panelH },
+        colorStops: [
+          { offset: 0, color: accentColor },
+          { offset: 0.7, color: secondaryAccentColor },
+          { offset: 1, color: config.baseColor },
+        ],
+      });
+      for (let i = 0; i < count; i++) {
+        const w = step * (0.25 + 0.45 * Math.sin((i / (count - 1 || 1)) * Math.PI));
+        objects.push(
+          new fabric.Rect({
+            left: panelX + i * step + (step - w) / 2,
+            top: panelY,
+            width: w,
+            height: panelH,
+            fill: grad,
+            opacity: patternOpacity * 0.88,
+          })
+        );
+      }
+    } else if (pattern === 'topography') {
+      const cx = panelX + panelW * 0.42;
+      const cy = panelY + panelH * 0.34;
+      const rings = 9;
+      for (let r = 1; r <= rings; r++) {
+        const rx = r * 48 * patternScale;
+        const ry = r * 62 * patternScale;
+        const pts: Array<{ x: number; y: number }> = [];
+        for (let k = 0; k < 28; k++) {
+          const a = (k / 28) * Math.PI * 2;
+          const wobble = 1 + 0.14 * Math.sin(a * 3 + r) + 0.08 * Math.cos(a * 5 - r);
+          pts.push({
+            x: cx + Math.cos(a) * rx * wobble,
+            y: cy + Math.sin(a) * ry * wobble,
+          });
+        }
+        objects.push(
+          new fabric.Polygon(pts, {
+            fill: 'transparent',
+            stroke: r % 3 === 0 ? secondaryAccentColor : accentColor,
+            strokeWidth: 4,
+            opacity: patternOpacity * 0.65,
+          })
+        );
+      }
+    } else if (pattern === 'tartan') {
+      const step = Math.max(80, 120 * patternScale);
+      for (let x = panelX; x < panelX + panelW; x += step) {
+        objects.push(
+          new fabric.Rect({
+            left: x,
+            top: panelY,
+            width: step * 0.36,
+            height: panelH,
+            fill: accentColor,
+            opacity: patternOpacity * 0.45,
+          }),
+          new fabric.Rect({
+            left: x + step * 0.56,
+            top: panelY,
+            width: 8,
+            height: panelH,
+            fill: secondaryAccentColor,
+            opacity: patternOpacity * 0.65,
+          })
+        );
+      }
+      for (let y = panelY; y < panelY + panelH; y += step * 1.1) {
+        objects.push(
+          new fabric.Rect({
+            left: panelX,
+            top: y,
+            width: panelW,
+            height: step * 0.36,
+            fill: accentColor,
+            opacity: patternOpacity * 0.4,
+          }),
+          new fabric.Rect({
+            left: panelX,
+            top: y + step * 0.58,
+            width: panelW,
+            height: 8,
+            fill: secondaryAccentColor,
+            opacity: patternOpacity * 0.65,
+          })
+        );
+      }
+    } else if (pattern === 'argyle') {
+      const dx = 110 * patternScale;
+      const dy = 150 * patternScale;
+      const cols = Math.ceil(panelW / dx) + 1;
+      const rows = Math.ceil(panelH / dy) + 1;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cx = panelX + c * dx;
+          const cy = panelY + r * dy;
+          objects.push(
+            new fabric.Polygon(
+              [
+                { x: cx, y: cy - dy / 2 },
+                { x: cx + dx / 2, y: cy },
+                { x: cx, y: cy + dy / 2 },
+                { x: cx - dx / 2, y: cy },
+              ],
+              {
+                fill: (r + c) % 2 === 0 ? accentColor : 'transparent',
+                stroke: secondaryAccentColor,
+                strokeWidth: 4,
+                opacity: patternOpacity * ((r + c) % 2 === 0 ? 0.52 : 0.72),
+              }
+            )
+          );
+        }
+      }
+    } else if (pattern === 'pixel-fade') {
+      const size = Math.max(24, 38 * patternScale);
+      const cols = Math.ceil(panelW / size);
+      const rows = Math.ceil(panelH / size);
+      for (let r = 0; r < rows; r++) {
+        const progress = r / Math.max(1, rows - 1);
+        for (let c = 0; c < cols; c++) {
+          const hash = ((r * 31 + c * 17) % 10) / 10;
+          if (hash > 1.15 - progress * 0.9) continue;
+          const dotSize = size * Math.max(0.28, 0.92 - progress * 0.6);
+          objects.push(
+            new fabric.Rect({
+              left: panelX + c * size + (size - dotSize) / 2,
+              top: panelY + r * size + (size - dotSize) / 2,
+              width: dotSize,
+              height: dotSize,
+              fill: (r + c) % 4 === 0 ? secondaryAccentColor : accentColor,
+              opacity: patternOpacity * Math.max(0.15, 0.85 - progress * 0.55),
+            })
+          );
+        }
+      }
+    } else if (pattern === 'flame') {
+      const tongues = Math.max(5, Math.round(7 / patternScale));
+      const tw = panelW / tongues;
+      for (let i = 0; i < tongues; i++) {
+        const bx = panelX + i * tw;
+        const h = panelH * (0.42 + ((i * 37) % 5) * 0.08);
+        objects.push(
+          new fabric.Polygon(
+            [
+              { x: bx, y: panelY + panelH },
+              { x: bx + tw * 0.25, y: panelY + panelH - h * 0.55 },
+              { x: bx + tw * 0.5, y: panelY + panelH - h },
+              { x: bx + tw * 0.78, y: panelY + panelH - h * 0.48 },
+              { x: bx + tw, y: panelY + panelH },
+            ],
+            {
+              fill: i % 2 === 0 ? accentColor : secondaryAccentColor,
+              opacity: patternOpacity * 0.8,
+            }
+          )
+        );
+      }
+    } else if (pattern === 'soundwave') {
+      const bars = Math.max(14, Math.round(24 / patternScale));
+      const step = panelW / bars;
+      const cy = panelY + panelH * 0.44;
+      for (let i = 0; i < bars; i++) {
+        const amp = Math.abs(Math.sin(i * 0.55) * 0.65 + Math.cos(i * 1.15) * 0.35);
+        const h = Math.max(24, panelH * 0.46 * amp);
+        objects.push(
+          new fabric.Rect({
+            left: panelX + i * step + step * 0.22,
+            top: cy - h / 2,
+            width: step * 0.56,
+            height: h,
+            rx: step * 0.25,
+            ry: step * 0.25,
+            fill: i % 3 === 0 ? secondaryAccentColor : accentColor,
+            opacity: patternOpacity * 0.82,
+          })
+        );
+      }
     }
 
     for (const obj of objects) {
@@ -554,8 +885,9 @@ export class UvCanvasManager {
       { frontU: 0.02, frontInwardDir: 1, backU: 0.98, backInwardDir: -1 },
       { frontU: 0.48, frontInwardDir: -1, backU: 0.52, backInwardDir: 1 },
     ];
-    const shoulderTop = TEXTURE_SIZE * 0.072;
-    const shoulderLen = TEXTURE_SIZE * 0.205;
+    const shoulderTop = TEXTURE_SIZE * 0.068;
+    const shoulderBot = TEXTURE_SIZE * 0.285;
+    const shoulderLen = shoulderBot - shoulderTop;
 
     const addEdgeBand = (edgeX: number, dir: number, offsetFromEdge: number, width: number) => {
       const left = dir > 0 ? edgeX + offsetFromEdge : edgeX - offsetFromEdge - width;
@@ -567,6 +899,31 @@ export class UvCanvasManager {
           height: shoulderLen,
           fill: trimColor,
         })
+      );
+    };
+
+    const addTaperedEdgeBand = (
+      edgeX: number,
+      dir: number,
+      offTop: number,
+      wTop: number,
+      offBot: number,
+      wBot: number
+    ) => {
+      const x1T = dir > 0 ? edgeX + offTop : edgeX - offTop - wTop;
+      const x2T = dir > 0 ? edgeX + offTop + wTop : edgeX - offTop;
+      const x1B = dir > 0 ? edgeX + offBot : edgeX - offBot - wBot;
+      const x2B = dir > 0 ? edgeX + offBot + wBot : edgeX - offBot;
+      this.fabricCanvas.add(
+        new fabric.Polygon(
+          [
+            { x: x1T, y: shoulderTop },
+            { x: x2T, y: shoulderTop },
+            { x: x2B, y: shoulderBot },
+            { x: x1B, y: shoulderBot },
+          ],
+          { fill: trimColor }
+        )
       );
     };
 
@@ -588,23 +945,50 @@ export class UvCanvasManager {
 
     if (shoulderTrim === 'three-stripes') {
       for (const cx of sleeveCenters) drawSleeveParallelStripes(cx, 3, 20, 14);
-      const sw = 18;
-      const gap = 14;
+      // Calibrated tapered width matching 0.0150 world stripe + 0.0105 world gap continuously into sleeves
+      const swTop = 32;
+      const gapTop = 22;
+      const swBot = 24;
+      const gapBot = 16.5;
       for (const seam of shoulderSeams) {
-        // Center stripe straddles the seam (half on front edge, half on back edge)
-        addEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, -4, sw / 2 + 4);
-        addEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, -4, sw / 2 + 4);
-        // 2nd & 3rd stripes sit symmetrically inward on front and back
-        addEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, sw / 2 + gap, sw);
-        addEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, sw / 2 + gap, sw);
+        addTaperedEdgeBand(
+          seam.frontU * TEXTURE_SIZE,
+          seam.frontInwardDir,
+          -4,
+          swTop / 2 + 4,
+          -4,
+          swBot / 2 + 4
+        );
+        addTaperedEdgeBand(
+          seam.backU * TEXTURE_SIZE,
+          seam.backInwardDir,
+          -4,
+          swTop / 2 + 4,
+          -4,
+          swBot / 2 + 4
+        );
+        addTaperedEdgeBand(
+          seam.frontU * TEXTURE_SIZE,
+          seam.frontInwardDir,
+          swTop / 2 + gapTop,
+          swTop,
+          swBot / 2 + gapBot,
+          swBot
+        );
+        addTaperedEdgeBand(
+          seam.backU * TEXTURE_SIZE,
+          seam.backInwardDir,
+          swTop / 2 + gapTop,
+          swTop,
+          swBot / 2 + gapBot,
+          swBot
+        );
       }
     } else if (shoulderTrim === 'two-stripes') {
       for (const cx of sleeveCenters) drawSleeveParallelStripes(cx, 2, 26, 18);
-      const sw = 24;
-      const halfGap = 9;
       for (const seam of shoulderSeams) {
-        addEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, halfGap, sw);
-        addEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, halfGap, sw);
+        addTaperedEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, 14, 36, 10.5, 28);
+        addTaperedEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, 14, 36, 10.5, 28);
       }
     } else if (shoulderTrim === 'chevrons') {
       for (const cx of sleeveCenters) {
@@ -799,11 +1183,253 @@ export class UvCanvasManager {
     }
   }
 
+  private getTintedSource(
+    img: HTMLImageElement,
+    keyUrl: string,
+    color: string,
+    mode: LogoTintMode
+  ): HTMLImageElement | HTMLCanvasElement {
+    if (mode === 'none') return img;
+    const cacheKey = `${keyUrl}|${mode}|${color}`;
+    const hit = this.tintedCache.get(cacheKey);
+    if (hit) return hit;
+    const canvas = tintImageElement(img, color, mode);
+    if (this.tintedCache.size > 48) this.tintedCache.clear();
+    this.tintedCache.set(cacheKey, canvas);
+    return canvas;
+  }
+
+  private addDecoratedText(opts: {
+    text: string;
+    left: number;
+    top: number;
+    fontSize: number;
+    fontFamily: FontFamily;
+    color: string;
+    strokeColor: string;
+    strokeWidth: number;
+    charSpacing?: number;
+    angle?: number;
+    opacity?: number;
+    aspectX: number;
+    decoration: TextDecoration;
+  }): void {
+    const {
+      text,
+      left,
+      top,
+      fontSize,
+      fontFamily,
+      color,
+      strokeColor,
+      strokeWidth,
+      charSpacing = 0,
+      angle = 0,
+      opacity = 1,
+      aspectX,
+      decoration,
+    } = opts;
+    if (!text.trim()) return;
+
+    if (decoration === 'curved-arch') {
+      const chars = Array.from(text);
+      const stepDeg = Math.min(11, Math.max(4.5, 96 / Math.max(4, chars.length)));
+      const totalSpanDeg = (chars.length - 1) * stepDeg;
+      const radius = Math.max(220, fontSize * 3.8);
+      const group = new fabric.Group([], {
+        left,
+        top,
+        originX: 'center',
+        originY: 'center',
+        scaleX: aspectX,
+        angle,
+        opacity,
+      });
+
+      chars.forEach((ch, idx) => {
+        const thetaDeg = -totalSpanDeg / 2 + idx * stepDeg;
+        const rad = (thetaDeg * Math.PI) / 180;
+        const x = Math.sin(rad) * radius;
+        const y = (1 - Math.cos(rad)) * radius - fontSize * 0.25;
+        group.add(
+          new fabric.FabricText(ch, {
+            left: x,
+            top: y,
+            originX: 'center',
+            originY: 'center',
+            angle: thetaDeg,
+            fontFamily,
+            fontSize,
+            fontWeight: '700',
+            fill: color,
+            stroke: strokeWidth > 0 ? strokeColor : undefined,
+            strokeWidth,
+          })
+        );
+      });
+      this.fabricCanvas.add(group);
+      return;
+    }
+
+    const baseProps = {
+      left,
+      top,
+      originX: 'center' as const,
+      originY: 'center' as const,
+      fontFamily,
+      fontSize,
+      fontWeight: '700',
+      charSpacing,
+      scaleX: aspectX,
+      angle,
+      opacity,
+    };
+
+    if (decoration === 'banner') {
+      const probe = new fabric.FabricText(text, { ...baseProps });
+      const bw = Math.max(
+        120,
+        (probe.width ?? fontSize * text.length * 0.6) * aspectX + fontSize * 0.9
+      );
+      const bh = fontSize * 1.45;
+      this.fabricCanvas.add(
+        new fabric.Rect({
+          left,
+          top,
+          originX: 'center',
+          originY: 'center',
+          width: bw,
+          height: bh,
+          rx: 12,
+          ry: 12,
+          fill: strokeColor,
+          stroke: color,
+          strokeWidth: Math.max(3, strokeWidth + 2),
+          angle,
+          opacity: opacity * 0.92,
+        })
+      );
+    }
+
+    if (decoration === 'double-outline') {
+      this.fabricCanvas.add(
+        new fabric.FabricText(text, {
+          ...baseProps,
+          fill: color,
+          stroke: color,
+          strokeWidth: strokeWidth * 2 + 8,
+        }),
+        new fabric.FabricText(text, {
+          ...baseProps,
+          fill: color,
+          stroke: strokeColor,
+          strokeWidth: strokeWidth + 4,
+        })
+      );
+    }
+
+    const mainText = new fabric.FabricText(text, {
+      ...baseProps,
+      fill: color,
+      stroke: strokeWidth > 0 ? strokeColor : undefined,
+      strokeWidth,
+      shadow:
+        decoration === 'shadow'
+          ? new fabric.Shadow({
+              color: strokeColor || '#000000',
+              blur: 0,
+              offsetX: Math.max(5, Math.round(fontSize * 0.08)),
+              offsetY: Math.max(5, Math.round(fontSize * 0.08)),
+            })
+          : undefined,
+    });
+    this.fabricCanvas.add(mainText);
+
+    if (decoration === 'inline') {
+      this.fabricCanvas.add(
+        new fabric.FabricText(text, {
+          ...baseProps,
+          fill: 'transparent',
+          stroke: strokeColor,
+          strokeWidth: Math.max(2, fontSize * 0.035),
+        })
+      );
+    }
+
+    if (decoration === 'underline-stars') {
+      const approxW = Math.max(
+        110,
+        (mainText.width ?? fontSize * text.length * 0.55) * aspectX
+      );
+      const lineY = top + fontSize * 0.68;
+      this.fabricCanvas.add(
+        new fabric.Rect({
+          left,
+          top: lineY,
+          originX: 'center',
+          originY: 'center',
+          width: approxW,
+          height: Math.max(4, Math.round(fontSize * 0.09)),
+          fill: color,
+          angle,
+          opacity,
+        }),
+        new fabric.FabricText('★  ★  ★', {
+          left,
+          top: lineY + fontSize * 0.42,
+          originX: 'center',
+          originY: 'center',
+          fontSize: Math.max(16, Math.round(fontSize * 0.36)),
+          fill: strokeColor === color ? color : strokeColor,
+          scaleX: aspectX,
+          angle,
+          opacity,
+        })
+      );
+    }
+  }
+
   public async render(
     config: DesignConfig,
     zones: UvZones = DEFAULT_UV_ZONES
   ): Promise<void> {
     if (this.disposed) return;
+    const seq = ++this.renderSeq;
+
+    // Preload images & Google Fonts BEFORE clearing canvas to prevent async flicker & selection races
+    const mfgUrl =
+      config.manufacturer === 'custom'
+        ? config.customManufacturerLogoUrl ?? null
+        : getManufacturerDataUrl(config.manufacturer, config.manufacturerLogoColor, {
+            mode: config.manufacturerLogoMode,
+            colors: config.manufacturerLogoColors,
+          });
+
+    const fontsUsed = new Set<string>([
+      config.back.fontFamily,
+      ...(config.customTexts ?? []).map((t) => t.fontFamily),
+    ]);
+    const fontLoadPromise =
+      typeof document !== 'undefined' && document.fonts?.load
+        ? Promise.allSettled(
+            Array.from(fontsUsed).map((f) => document.fonts.load(`700 48px "${f}"`))
+          )
+        : Promise.resolve();
+
+    const [mfgImg, loadedLogos] = await Promise.all([
+      mfgUrl && config.manufacturerLogoPosition !== 'hidden'
+        ? this.loadImage(mfgUrl)
+        : Promise.resolve(null),
+      Promise.all(
+        config.logos.map(async (logo) => ({
+          logo,
+          img: await this.loadImage(logo.assetUrl),
+        }))
+      ),
+      fontLoadPromise,
+    ]);
+
+    if (this.disposed || seq !== this.renderSeq) return;
 
     this.fabricCanvas.clear();
     this.fabricCanvas.backgroundColor = config.baseColor;
@@ -874,117 +1500,120 @@ export class UvCanvasManager {
 
     // 4. Optional front chest number & back collar motto
     if (config.frontNumber && config.back.playerNumber.trim()) {
-      this.fabricCanvas.add(
-        new fabric.FabricText(config.back.playerNumber.trim(), {
-          left: TEXTURE_SIZE * 0.25,
-          top: TEXTURE_SIZE * 0.305,
-          originX: 'center',
-          originY: 'center',
-          fontFamily: config.back.fontFamily,
-          fontSize: 96,
-          fontWeight: '700',
-          fill: config.back.textColor,
-          stroke: config.back.strokeWidth > 0 ? config.back.strokeColor : undefined,
-          strokeWidth: config.back.strokeWidth * 0.6,
-        })
-      );
+      this.addDecoratedText({
+        text: config.back.playerNumber.trim(),
+        left: TEXTURE_SIZE * 0.25,
+        top: TEXTURE_SIZE * 0.305,
+        fontSize: 96,
+        fontFamily: config.back.fontFamily,
+        color: config.back.textColor,
+        strokeColor: config.back.strokeColor,
+        strokeWidth: config.back.strokeWidth * 0.6,
+        aspectX: TORSO_UV_ASPECT,
+        decoration: config.back.decoration === 'curved-arch' ? 'none' : config.back.decoration,
+      });
     }
 
     if (config.collarText.trim()) {
-      this.fabricCanvas.add(
-        new fabric.FabricText(config.collarText.trim().toUpperCase(), {
-          left: TEXTURE_SIZE * 0.75,
-          top: TEXTURE_SIZE * 0.112,
-          originX: 'center',
-          originY: 'center',
-          fontFamily: config.back.fontFamily,
-          fontSize: 28,
-          fontWeight: '700',
-          charSpacing: 140,
-          fill: config.back.textColor,
-        })
-      );
+      this.addDecoratedText({
+        text: config.collarText.trim().toUpperCase(),
+        left: TEXTURE_SIZE * 0.75,
+        top: TEXTURE_SIZE * 0.112,
+        fontSize: 28,
+        fontFamily: config.back.fontFamily,
+        color: config.back.textColor,
+        strokeColor: config.back.strokeColor,
+        strokeWidth: 0,
+        charSpacing: 140,
+        aspectX: TORSO_UV_ASPECT,
+        decoration: 'none',
+      });
     }
 
     // 5. Back typography (Player Name & Back Number on back panel u in [0.52..0.98])
     const backCenterX = TEXTURE_SIZE * 0.75;
     if (config.back.playerName.trim()) {
-      this.fabricCanvas.add(
-        new fabric.FabricText(config.back.playerName.trim().toUpperCase(), {
-          left: backCenterX,
-          top: TEXTURE_SIZE * 0.22,
-          originX: 'center',
-          originY: 'center',
-          fontFamily: config.back.fontFamily,
-          fontSize: 76,
-          fontWeight: '700',
-          charSpacing: 80,
-          fill: config.back.textColor,
-          stroke: config.back.strokeWidth > 0 ? config.back.strokeColor : undefined,
-          strokeWidth: config.back.strokeWidth * 1.2,
-        })
-      );
+      this.addDecoratedText({
+        text: config.back.playerName.trim().toUpperCase(),
+        left: backCenterX,
+        top: TEXTURE_SIZE * 0.22,
+        fontSize: Math.round(76 * (config.back.nameScale ?? 1)),
+        fontFamily: config.back.fontFamily,
+        color: config.back.textColor,
+        strokeColor: config.back.strokeColor,
+        strokeWidth: config.back.strokeWidth * 1.2,
+        charSpacing: 80,
+        aspectX: TORSO_UV_ASPECT,
+        decoration: config.back.decoration ?? 'none',
+      });
     }
 
     if (config.back.playerNumber.trim()) {
-      this.fabricCanvas.add(
-        new fabric.FabricText(config.back.playerNumber.trim(), {
-          left: backCenterX,
-          top: TEXTURE_SIZE * 0.41,
-          originX: 'center',
-          originY: 'center',
-          fontFamily: config.back.fontFamily,
-          fontSize: Math.round(350 * config.back.numberScale),
-          fontWeight: '700',
-          fill: config.back.textColor,
-          stroke: config.back.strokeWidth > 0 ? config.back.strokeColor : undefined,
-          strokeWidth: config.back.strokeWidth * 2,
-        })
-      );
+      this.addDecoratedText({
+        text: config.back.playerNumber.trim(),
+        left: backCenterX,
+        top: TEXTURE_SIZE * 0.41,
+        fontSize: Math.round(350 * config.back.numberScale),
+        fontFamily: config.back.fontFamily,
+        color: config.back.textColor,
+        strokeColor: config.back.strokeColor,
+        strokeWidth: config.back.strokeWidth * 2,
+        aspectX: TORSO_UV_ASPECT,
+        decoration:
+          config.back.decoration === 'curved-arch'
+            ? 'none'
+            : (config.back.decoration ?? 'none'),
+      });
     }
 
-    // 6. Manufacturer mark (built-in SVG or custom uploaded HST logo) + user placed logos
-    const mfgUrl =
-      config.manufacturer === 'custom'
-        ? config.customManufacturerLogoUrl ?? null
-        : getManufacturerDataUrl(config.manufacturer, config.manufacturerLogoColor);
-
-    const [mfgImg, ...loadedLogos] = await Promise.all([
-      mfgUrl && config.manufacturerLogoPosition !== 'hidden'
-        ? this.loadImage(mfgUrl)
-        : Promise.resolve(null),
-      ...config.logos.map(async (logo) => ({
-        logo,
-        img: await this.loadImage(logo.assetUrl),
-      })),
-    ]);
-
-    if (this.disposed) return;
-
-    if (mfgImg && config.manufacturerLogoPosition !== 'hidden') {
+    // 6. Manufacturer mark (with 1:1 proportions, positioning, scale & custom recoloring)
+    if (mfgImg && mfgUrl && config.manufacturerLogoPosition !== 'hidden') {
       const mfgZone =
         config.manufacturerLogoPosition === 'chest_center'
-          ? { x: 0.215, y: 0.205, width: 0.07, height: 0.055 }
-          : (zones.chest_right ?? DEFAULT_UV_ZONES.chest_right);
+          ? { x: 0.205, y: 0.225, width: 0.09, height: 0.075 }
+          : config.manufacturerLogoPosition === 'chest_left'
+            ? (zones.chest_left ?? DEFAULT_UV_ZONES.chest_left)
+            : (zones.chest_right ?? DEFAULT_UV_ZONES.chest_right);
+
+      const mfgSource =
+        config.manufacturer === 'custom' &&
+        (config.customManufacturerLogoTintMode ?? 'none') !== 'none'
+          ? this.getTintedSource(
+              mfgImg,
+              mfgUrl,
+              config.manufacturerLogoColor,
+              config.customManufacturerLogoTintMode
+            )
+          : mfgImg;
+
       const imgW = mfgImg.naturalWidth || mfgImg.width;
       const imgH = mfgImg.naturalHeight || mfgImg.height;
       if (mfgZone && imgW && imgH) {
-        const maxW = mfgZone.width * TEXTURE_SIZE * 0.92;
-        const maxH = mfgZone.height * TEXTURE_SIZE * 0.92;
-        const fitScale = Math.min(maxW / imgW, maxH / imgH);
+        const scaleMult = config.manufacturerLogoScale ?? 1;
+        const maxW = mfgZone.width * TEXTURE_SIZE * 0.92 * scaleMult;
+        const maxH = mfgZone.height * TEXTURE_SIZE * 0.92 * scaleMult;
+        const fitScale = Math.min(maxW / (imgW * TORSO_UV_ASPECT), maxH / imgH);
+        const posX =
+          (mfgZone.x + mfgZone.width / 2 + (config.manufacturerLogoOffsetX ?? 0) * 0.14) *
+          TEXTURE_SIZE;
+        const posY =
+          (mfgZone.y + mfgZone.height / 2 + (config.manufacturerLogoOffsetY ?? 0) * 0.14) *
+          TEXTURE_SIZE;
+
         this.fabricCanvas.add(
-          new fabric.FabricImage(mfgImg, {
-            left: (mfgZone.x + mfgZone.width / 2) * TEXTURE_SIZE,
-            top: (mfgZone.y + mfgZone.height / 2) * TEXTURE_SIZE,
+          new fabric.FabricImage(mfgSource, {
+            left: posX,
+            top: posY,
             originX: 'center',
             originY: 'center',
-            scaleX: fitScale,
+            scaleX: fitScale * TORSO_UV_ASPECT,
             scaleY: fitScale,
           })
         );
       }
     }
 
+    // 7. User placed logos (with 1:1 UV aspect correction & optional recoloring)
     for (const { logo, img } of loadedLogos) {
       if (!img) continue;
       const zone = zones[logo.zone] ?? DEFAULT_UV_ZONES[logo.zone];
@@ -993,20 +1622,32 @@ export class UvCanvasManager {
       const imgH = img.naturalHeight || img.height;
       if (!imgW || !imgH) continue;
 
+      const isSleeve = logo.zone === 'sleeve_left' || logo.zone === 'sleeve_right';
+      const aspectX = isSleeve ? SLEEVE_UV_ASPECT : TORSO_UV_ASPECT;
+      const logoSource =
+        (logo.tintMode ?? 'none') !== 'none'
+          ? this.getTintedSource(
+              img,
+              logo.assetUrl,
+              logo.tintColor ?? config.accentColor,
+              logo.tintMode!
+            )
+          : img;
+
       const zoneCenterX = (zone.x + zone.width / 2 + logo.offsetX * zone.width) * TEXTURE_SIZE;
       const zoneCenterY = (zone.y + zone.height / 2 + logo.offsetY * zone.height) * TEXTURE_SIZE;
 
       const maxW = zone.width * TEXTURE_SIZE * logo.scale;
       const maxH = zone.height * TEXTURE_SIZE * logo.scale;
-      const fitScale = Math.min(maxW / imgW, maxH / imgH);
+      const fitScale = Math.min(maxW / (imgW * aspectX), maxH / imgH);
 
       this.fabricCanvas.add(
-        new fabric.FabricImage(img, {
+        new fabric.FabricImage(logoSource, {
           left: zoneCenterX,
           top: zoneCenterY,
           originX: 'center',
           originY: 'center',
-          scaleX: fitScale,
+          scaleX: fitScale * aspectX,
           scaleY: fitScale,
           angle: logo.rotation,
           opacity: logo.opacity,
@@ -1014,8 +1655,49 @@ export class UvCanvasManager {
       );
     }
 
+    // 8. Free custom texts placed anywhere on the jersey
+    for (const ct of config.customTexts ?? []) {
+      const anchor = this.resolveTextZoneAnchor(ct.zone, zones);
+      this.addDecoratedText({
+        text: ct.text,
+        left: (anchor.cx + ct.offsetX * anchor.travelX) * TEXTURE_SIZE,
+        top: (anchor.cy + ct.offsetY * anchor.travelY) * TEXTURE_SIZE,
+        fontSize: ct.fontSize,
+        fontFamily: ct.fontFamily,
+        color: ct.color,
+        strokeColor: ct.strokeColor,
+        strokeWidth: ct.strokeWidth,
+        charSpacing: ct.letterSpacing,
+        angle: ct.rotation,
+        opacity: ct.opacity,
+        aspectX: anchor.aspectX,
+        decoration: ct.decoration,
+      });
+    }
+
     this.fabricCanvas.renderAll();
     syncCanvasToTexture(this.texture);
+  }
+
+  private resolveTextZoneAnchor(
+    zoneId: TextZoneId,
+    zones: UvZones
+  ): { cx: number; cy: number; travelX: number; travelY: number; aspectX: number } {
+    if (zoneId === 'front_free') {
+      return { cx: 0.25, cy: 0.38, travelX: 0.19, travelY: 0.24, aspectX: TORSO_UV_ASPECT };
+    }
+    if (zoneId === 'back_free') {
+      return { cx: 0.75, cy: 0.38, travelX: 0.19, travelY: 0.24, aspectX: TORSO_UV_ASPECT };
+    }
+    const z = zones[zoneId] ?? DEFAULT_UV_ZONES[zoneId] ?? DEFAULT_UV_ZONES.chest_center!;
+    const isSleeve = zoneId === 'sleeve_left' || zoneId === 'sleeve_right';
+    return {
+      cx: z.x + z.width / 2,
+      cy: z.y + z.height / 2,
+      travelX: z.width * 1.4,
+      travelY: z.height * 1.4,
+      aspectX: isSleeve ? SLEEVE_UV_ASPECT : TORSO_UV_ASPECT,
+    };
   }
 
   public dispose(): void {
@@ -1027,5 +1709,6 @@ export class UvCanvasManager {
     this.fabricCanvas.dispose();
     this.texture.dispose();
     this.imageCache.clear();
+    this.tintedCache.clear();
   }
 }

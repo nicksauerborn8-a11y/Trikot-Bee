@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DESIGN_CONFIG,
   DEFAULT_UV_ZONES,
+  backTypographySchema,
+  customTextSchema,
   designConfigSchema,
+  fontFamilySchema,
+  jerseyCutSchema,
   logoPlacementSchema,
   logoZoneIdSchema,
   manufacturerIdSchema,
+  manufacturerLogoPositionSchema,
   patternTypeSchema,
   shoulderTrimSchema,
   sidePanelSchema,
+  textDecorationSchema,
   uvZonesSchema,
 } from '../designSchema.js';
 import {
@@ -288,7 +294,7 @@ describe('MANUFACTURER_TEMPLATES & KIT_PRESETS', () => {
   });
 
   it('validates all KIT_PRESETS against designConfigSchema', () => {
-    expect(KIT_PRESETS.length).toBeGreaterThanOrEqual(6);
+    expect(KIT_PRESETS.length).toBeGreaterThanOrEqual(12);
     for (const preset of KIT_PRESETS) {
       const merged = designConfigSchema.safeParse({
         ...DEFAULT_DESIGN_CONFIG,
@@ -296,5 +302,131 @@ describe('MANUFACTURER_TEMPLATES & KIT_PRESETS', () => {
       });
       expect(merged.success).toBe(true);
     }
+
+    const mexico = KIT_PRESETS.find((p) => p.id === 'mexico-aztec');
+    expect(mexico).toBeDefined();
+    expect(mexico?.config.cut).toBe('overlap-v');
+    expect(mexico?.config.pattern).toBe('aztec');
+    expect(mexico?.config.manufacturer).toBe('adidas-originals');
+    expect(mexico?.config.manufacturerLogoMode).toBe('multicolor');
+
+    const chestHoop = KIT_PRESETS.find((p) => p.id === 'chest-hoop-heritage');
+    expect(chestHoop).toBeDefined();
+    expect(chestHoop?.config.manufacturerLogoColor).not.toBe(
+      chestHoop?.config.accentColor
+    );
+  });
+
+  it('supports overlap-v cut, 30 patterns, 16 fonts, text decorations, customTexts, logo tinting, and HST multi-color/scale/pos', () => {
+    expect(jerseyCutSchema.parse('overlap-v')).toBe('overlap-v');
+    expect(manufacturerLogoPositionSchema.parse('chest_left')).toBe('chest_left');
+
+    const newPatterns = [
+      'aztec',
+      'radial-burst',
+      'diamond-grid',
+      'lightning',
+      'double-sash',
+      'fade-stripes',
+      'topography',
+      'tartan',
+      'argyle',
+      'pixel-fade',
+      'flame',
+      'soundwave',
+    ] as const;
+    for (const p of newPatterns) {
+      expect(patternTypeSchema.parse(p)).toBe(p);
+    }
+
+    const newFonts = [
+      'Anton',
+      'Teko',
+      'Russo One',
+      'Chakra Petch',
+      'Barlow Condensed',
+      'Montserrat',
+      'Playfair Display',
+      'Cinzel',
+      'Bangers',
+      'Permanent Marker',
+      'Black Ops One',
+    ] as const;
+    for (const f of newFonts) {
+      expect(fontFamilySchema.parse(f)).toBe(f);
+    }
+
+    for (const dec of [
+      'none',
+      'shadow',
+      'double-outline',
+      'inline',
+      'curved-arch',
+      'banner',
+      'underline-stars',
+    ] as const) {
+      expect(textDecorationSchema.parse(dec)).toBe(dec);
+    }
+
+    const back = backTypographySchema.parse({
+      playerName: 'GARCIA',
+      nameScale: 1.3,
+      decoration: 'curved-arch',
+    });
+    expect(back.nameScale).toBe(1.3);
+    expect(back.decoration).toBe('curved-arch');
+
+    const tintedLogo = logoPlacementSchema.parse({
+      ...makeLogo('tinted'),
+      tintMode: 'solid',
+      tintColor: '#DC2626',
+    });
+    expect(tintedLogo.tintMode).toBe('solid');
+    expect(tintedLogo.tintColor).toBe('#DC2626');
+
+    const freeText = customTextSchema.parse({
+      id: 'txt-1',
+      text: 'MEISTER 2026',
+      zone: 'front_free',
+      fontFamily: 'Black Ops One',
+      fontSize: 48,
+      decoration: 'banner',
+    });
+    expect(freeText.zone).toBe('front_free');
+    expect(freeText.decoration).toBe('banner');
+
+    const full = designConfigSchema.parse({
+      cut: 'overlap-v',
+      manufacturer: 'adidas-originals',
+      manufacturerLogoMode: 'multicolor',
+      manufacturerLogoColors: ['#00893D', '#FFFFFF', '#DC2626'],
+      manufacturerLogoScale: 1.4,
+      manufacturerLogoOffsetX: -0.25,
+      manufacturerLogoOffsetY: 0.15,
+      manufacturerLogoPosition: 'chest_center',
+      customManufacturerLogoTintMode: 'duotone',
+      customTexts: [freeText],
+    });
+    expect(full.manufacturerLogoMode).toBe('multicolor');
+    expect(full.manufacturerLogoColors).toEqual(['#00893D', '#FFFFFF', '#DC2626']);
+    expect(full.manufacturerLogoScale).toBe(1.4);
+    expect(full.customTexts).toHaveLength(1);
+  });
+
+  it('applyManufacturerTemplate sets contrasting logo color when switching from none on dark or same-colored base', () => {
+    const darkBase = {
+      ...DEFAULT_DESIGN_CONFIG,
+      baseColor: '#111111',
+      manufacturer: 'none' as const,
+      manufacturerLogoColor: '#111111',
+    };
+    const next = applyManufacturerTemplate(darkBase, 'adidas');
+    expect(next.manufacturerLogoColor).toBe('#FFFFFF');
+
+    const customContrast = applyManufacturerTemplate(
+      { ...darkBase, manufacturerLogoColor: '#EAB308' },
+      'nike'
+    );
+    expect(customContrast.manufacturerLogoColor).toBe('#EAB308');
   });
 });

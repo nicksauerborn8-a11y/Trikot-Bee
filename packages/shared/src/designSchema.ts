@@ -9,6 +9,7 @@ export const jerseyCutSchema = z.enum([
   'raglan',
   'polo',
   'v-neck',
+  'overlap-v',
   'long-sleeve',
 ]);
 export type JerseyCut = z.infer<typeof jerseyCutSchema>;
@@ -32,6 +33,18 @@ export const patternTypeSchema = z.enum([
   'wave',
   'brush-strokes',
   'cross',
+  'aztec',
+  'radial-burst',
+  'diamond-grid',
+  'lightning',
+  'double-sash',
+  'fade-stripes',
+  'topography',
+  'tartan',
+  'argyle',
+  'pixel-fade',
+  'flame',
+  'soundwave',
 ]);
 export type PatternType = z.infer<typeof patternTypeSchema>;
 
@@ -61,6 +74,7 @@ export type ManufacturerId = z.infer<typeof manufacturerIdSchema>;
 export const manufacturerLogoPositionSchema = z.enum([
   'chest_right',
   'chest_center',
+  'chest_left',
   'hidden',
 ]);
 export type ManufacturerLogoPosition = z.infer<typeof manufacturerLogoPositionSchema>;
@@ -103,8 +117,64 @@ export const fontFamilySchema = z.enum([
   'Bebas Neue',
   'Space Grotesk',
   'JetBrains Mono',
+  'Anton',
+  'Teko',
+  'Russo One',
+  'Chakra Petch',
+  'Barlow Condensed',
+  'Montserrat',
+  'Playfair Display',
+  'Cinzel',
+  'Bangers',
+  'Permanent Marker',
+  'Black Ops One',
 ]);
 export type FontFamily = z.infer<typeof fontFamilySchema>;
+
+export const textDecorationSchema = z.enum([
+  'none',
+  'shadow',
+  'double-outline',
+  'inline',
+  'curved-arch',
+  'banner',
+  'underline-stars',
+]);
+export type TextDecoration = z.infer<typeof textDecorationSchema>;
+
+export const logoTintModeSchema = z.enum(['none', 'solid', 'duotone']);
+export type LogoTintMode = z.infer<typeof logoTintModeSchema>;
+
+export const textZoneIdSchema = z.enum([
+  'chest_left',
+  'chest_center',
+  'chest_right',
+  'sleeve_left',
+  'sleeve_right',
+  'neck_back',
+  'back_lower',
+  'front_free',
+  'back_free',
+]);
+export type TextZoneId = z.infer<typeof textZoneIdSchema>;
+
+export const customTextSchema = z.object({
+  id: z.string().min(1).max(64),
+  text: z.string().min(1).max(40),
+  zone: textZoneIdSchema.default('front_free'),
+  offsetX: z.number().min(-1).max(1).default(0),
+  offsetY: z.number().min(-1).max(1).default(0),
+  fontSize: z.number().min(14).max(140).default(38),
+  fontFamily: fontFamilySchema.default('Oswald'),
+  color: hexColorSchema.default('#111111'),
+  strokeColor: hexColorSchema.default('#FFFFFF'),
+  strokeWidth: z.number().min(0).max(8).default(0),
+  rotation: z.number().min(-180).max(180).default(0),
+  opacity: z.number().min(0.1).max(1).default(1),
+  letterSpacing: z.number().min(0).max(300).default(40),
+  decoration: textDecorationSchema.default('none'),
+});
+export type CustomText = z.infer<typeof customTextSchema>;
 
 export const logoPlacementSchema = z.object({
   id: z.string().min(1).max(64),
@@ -118,6 +188,8 @@ export const logoPlacementSchema = z.object({
   scale: z.number().min(0.2).max(2.5).default(1),
   rotation: z.number().min(-180).max(180).default(0),
   opacity: z.number().min(0.1).max(1).default(1),
+  tintMode: logoTintModeSchema.default('none'),
+  tintColor: hexColorSchema.optional(),
 });
 export type LogoPlacement = z.infer<typeof logoPlacementSchema>;
 
@@ -131,7 +203,9 @@ export const backTypographySchema = z.object({
   textColor: hexColorSchema.default('#111111'),
   strokeColor: hexColorSchema.default('#FFFFFF'),
   strokeWidth: z.number().min(0).max(8).default(0),
+  nameScale: z.number().min(0.6).max(1.6).default(1),
   numberScale: z.number().min(0.6).max(1.4).default(1),
+  decoration: textDecorationSchema.default('none'),
 });
 export type BackTypography = z.infer<typeof backTypographySchema>;
 
@@ -149,8 +223,16 @@ export const designConfigSchema = z.object({
   fabricFinish: z.enum(['matte', 'satin', 'pro-mesh']).default('matte'),
   manufacturer: manufacturerIdSchema.default('none'),
   manufacturerLogoColor: hexColorSchema.default('#111111'),
+  manufacturerLogoMode: z.enum(['mono', 'multicolor']).default('mono'),
+  manufacturerLogoColors: z
+    .tuple([hexColorSchema, hexColorSchema, hexColorSchema])
+    .default(['#00893D', '#FFFFFF', '#DC2626']),
+  manufacturerLogoScale: z.number().min(0.4).max(2.0).default(1),
+  manufacturerLogoOffsetX: z.number().min(-1).max(1).default(0),
+  manufacturerLogoOffsetY: z.number().min(-1).max(1).default(0),
   manufacturerLogoPosition: manufacturerLogoPositionSchema.default('chest_right'),
   customManufacturerLogoUrl: z.string().max(500_000).optional(),
+  customManufacturerLogoTintMode: logoTintModeSchema.default('none'),
   shoulderTrim: shoulderTrimSchema.default('none'),
   sidePanel: sidePanelSchema.default('none'),
   collarTrim: collarTrimSchema.default('solid'),
@@ -160,6 +242,7 @@ export const designConfigSchema = z.object({
   frontNumber: z.boolean().default(false),
   collarText: z.string().max(24).default(''),
   logos: z.array(logoPlacementSchema).max(10).default([]),
+  customTexts: z.array(customTextSchema).max(12).default([]),
   back: backTypographySchema.default({
     playerName: 'MUELLER',
     playerNumber: '10',
@@ -167,7 +250,9 @@ export const designConfigSchema = z.object({
     textColor: '#111111',
     strokeColor: '#FFFFFF',
     strokeWidth: 0,
+    nameScale: 1,
     numberScale: 1,
+    decoration: 'none',
   }),
 });
 export type DesignConfig = z.infer<typeof designConfigSchema>;

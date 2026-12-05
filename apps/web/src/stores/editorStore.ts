@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   DEFAULT_DESIGN_CONFIG,
+  type CustomText,
   type DesignConfig,
   type DesignDTO,
   type LogoPlacement,
@@ -26,6 +27,9 @@ interface EditorState {
   updateLogo: (id: string, patch: Partial<LogoPlacement>) => void;
   removeLogo: (id: string) => void;
   moveLogoLayer: (id: string, direction: 'up' | 'down') => void;
+  addCustomText: (item: CustomText) => void;
+  updateCustomText: (id: string, patch: Partial<CustomText>) => void;
+  removeCustomText: (id: string) => void;
   undo: () => void;
   redo: () => void;
   loadDesign: (design: DesignDTO) => void;
@@ -114,6 +118,41 @@ export const useEditorStore = create<EditorState>((set) => ({
         isDirty: true,
       };
     }),
+
+  addCustomText: (item) =>
+    set((state) => ({
+      config: {
+        ...state.config,
+        customTexts: [...(state.config.customTexts ?? []), item],
+      },
+      past: pushHistory(state.past, state.config),
+      future: [],
+      isDirty: true,
+    })),
+
+  updateCustomText: (id, patch) =>
+    set((state) => ({
+      config: {
+        ...state.config,
+        customTexts: (state.config.customTexts ?? []).map((t) =>
+          t.id === id ? { ...t, ...patch } : t
+        ),
+      },
+      past: pushHistory(state.past, state.config),
+      future: [],
+      isDirty: true,
+    })),
+
+  removeCustomText: (id) =>
+    set((state) => ({
+      config: {
+        ...state.config,
+        customTexts: (state.config.customTexts ?? []).filter((t) => t.id !== id),
+      },
+      past: pushHistory(state.past, state.config),
+      future: [],
+      isDirty: true,
+    })),
 
   undo: () =>
     set((state) => {
