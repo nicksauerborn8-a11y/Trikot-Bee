@@ -25,7 +25,7 @@ export function createApp(): Hono<AppEnv> {
   );
 
   app.use('/api/*', async (c, next) => {
-    c.set('db', createDb(c.env.DB));
+    c.set('db', createDb(c.env.trikot_bee_db));
     c.set('config', getEnvConfig(c.env));
     await next();
   });

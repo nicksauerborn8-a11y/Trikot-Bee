@@ -1,7 +1,7 @@
 import { DomainError } from '../domain/errors.js';
 
 export interface WorkerEnv {
-  DB: D1Database;
+  trikot_bee_db: D1Database;
   MEDIA_BUCKET: R2Bucket;
   ASSETS?: Fetcher;
   JWT_SECRET: string;

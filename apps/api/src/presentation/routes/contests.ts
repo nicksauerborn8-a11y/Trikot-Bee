@@ -61,7 +61,7 @@ contestRoutes.post('/api/v1/contests/:id/vote', requireAuth, async (c) => {
   const input = castVoteSchema.parse(await c.req.json());
   const result = await castContestVote(
     c.get('db'),
-    c.env.DB,
+    c.env.trikot_bee_db,
     id,
     c.get('authUser')!.sub,
     input

@@ -246,7 +246,7 @@ export function createTestEnv(options: { seed?: boolean } = {}): {
 
   return {
     env: {
-      DB: db,
+      trikot_bee_db: db,
       MEDIA_BUCKET: bucket,
       JWT_SECRET: 'test-jwt-access-secret-32-characters-long',
       JWT_REFRESH_SECRET: 'test-jwt-refresh-secret-32-characters-long',
