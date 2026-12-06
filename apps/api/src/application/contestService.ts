@@ -7,6 +7,7 @@ import {
   type CreateContestInput,
   type LeaderboardEntryDTO,
   type SubmitToContestInput,
+  type UpdateContestInput,
 } from '@trikot-bee/shared';
 import {
   assertCanVoteOnSubmission,
@@ -25,6 +26,7 @@ import {
 } from '../infrastructure/db/schema.js';
 import {
   buildMediaUrl,
+  deleteObject,
   getObject,
   uploadObject,
 } from '../infrastructure/storage/r2Storage.js';
@@ -204,6 +206,97 @@ export async function createContest(
     .returning();
 
   return toContestDTO(created!, 0);
+}
+
+export async function updateContest(
+  db: AppDb,
+  contestId: string,
+  input: UpdateContestInput
+): Promise<ContestDTO> {
+  const [existing] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!existing) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  const submissionStart = input.submissionStart ?? existing.submissionStart;
+  const votingStart = input.votingStart ?? existing.votingStart;
+  const votingEnd = input.votingEnd ?? existing.votingEnd;
+
+  if (
+    !(
+      new Date(submissionStart) < new Date(votingStart) &&
+      new Date(votingStart) < new Date(votingEnd)
+    )
+  ) {
+    throw new DomainError(
+      'INVALID_SCHEDULE',
+      400,
+      'submissionStart < votingStart < votingEnd muss erfüllt sein.'
+    );
+  }
+
+  const [updated] = await db
+    .update(contests)
+    .set({
+      title: input.title ?? existing.title,
+      description: input.description ?? existing.description,
+      requiredTemplateId:
+        input.requiredTemplateId !== undefined
+          ? input.requiredTemplateId
+          : existing.requiredTemplateId,
+      submissionStart,
+      votingStart,
+      votingEnd,
+      maxVotesPerUser: input.maxVotesPerUser ?? existing.maxVotesPerUser,
+      allowSelfVote: input.allowSelfVote ?? existing.allowSelfVote,
+    })
+    .where(eq(contests.id, contestId))
+    .returning();
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(${contestSubmissions.id})` })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId));
+
+  return toContestDTO(updated!, Number(countRow?.count ?? 0));
+}
+
+export async function deleteContest(
+  db: AppDb,
+  bucket: R2Bucket,
+  contestId: string
+): Promise<void> {
+  const [existing] = await db
+    .select({ id: contests.id })
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!existing) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  const submissionKeys = await db
+    .select({
+      frontKey: contestSubmissions.frozenPreviewFrontKey,
+      backKey: contestSubmissions.frozenPreviewBackKey,
+    })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId));
+
+  await db.delete(contests).where(eq(contests.id, contestId));
+
+  await Promise.all(
+    submissionKeys
+      .flatMap((row) => [row.frontKey, row.backKey])
+      .filter(Boolean)
+      .map((key) => deleteObject(bucket, key).catch(() => {}))
+  );
 }
 
 /**

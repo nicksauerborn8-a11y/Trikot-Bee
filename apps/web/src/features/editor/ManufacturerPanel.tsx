@@ -13,6 +13,7 @@ import {
 } from '@trikot-bee/shared';
 import { getManufacturerDataUrl } from '../../engine/manufacturerLogos';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
+import { GradientStopsEditor } from './GradientStopsEditor';
 
 interface ManufacturerPanelProps {
   config: DesignConfig;
@@ -58,12 +59,6 @@ const LOGO_POS_OPTIONS: Array<{ id: ManufacturerLogoPosition; label: string }> =
   { id: 'hidden', label: 'Aus' },
 ];
 
-const TRICOLOR_PRESETS: Array<{ label: string; colors: [string, string, string] }> = [
-  { label: 'Mexiko', colors: ['#00893D', '#FFFFFF', '#DC2626'] },
-  { label: 'Deutschland', colors: ['#111111', '#DC2626', '#EAB308'] },
-  { label: 'Gold/Weiß', colors: ['#D97706', '#FFFFFF', '#111111'] },
-];
-
 export function ManufacturerPanel({
   config,
   onUpdateConfig,
@@ -93,7 +88,12 @@ export function ManufacturerPanel({
                     tpl.id,
                     active ? '#FFFFFF' : '#111111',
                     active && config.manufacturerLogoMode === 'multicolor'
-                      ? { mode: 'multicolor', colors: config.manufacturerLogoColors }
+                      ? {
+                          mode: 'multicolor',
+                          colors: config.manufacturerLogoColors,
+                          style: config.manufacturerLogoGradientStyle,
+                          angle: config.manufacturerLogoGradientAngle,
+                        }
                       : undefined
                   );
 
@@ -103,7 +103,7 @@ export function ManufacturerPanel({
                 type="button"
                 onClick={() => handleSelectManufacturer(tpl.id)}
                 title={tpl.tagline}
-                className={`flex items-center gap-2 rounded-md border px-2.5 py-2 text-left transition-colors ${
+                className={`flex min-w-0 items-center gap-2 rounded-md border px-2.5 py-2 text-left transition-colors ${
                   active
                     ? 'border-ink bg-ink text-white'
                     : 'border-hairline text-zinc-700 hover:border-zinc-400'
@@ -289,7 +289,7 @@ export function ManufacturerPanel({
             </label>
 
             <div className="grid grid-cols-2 gap-2.5 text-[11px] text-zinc-500">
-              <label className="space-y-1">
+              <label className="min-w-0 space-y-1">
                 <span className="flex justify-between">
                   X <span className="font-mono">{(config.manufacturerLogoOffsetX ?? 0).toFixed(2)}</span>
                 </span>
@@ -308,7 +308,7 @@ export function ManufacturerPanel({
                   className="w-full"
                 />
               </label>
-              <label className="space-y-1">
+              <label className="min-w-0 space-y-1">
                 <span className="flex justify-between">
                   Y <span className="font-mono">{(config.manufacturerLogoOffsetY ?? 0).toFixed(2)}</span>
                 </span>
@@ -341,7 +341,7 @@ export function ManufacturerPanel({
                 {(
                   [
                     { id: 'mono', label: 'Einfarbig' },
-                    { id: 'multicolor', label: 'Mehrfarbig (3)' },
+                    { id: 'multicolor', label: 'Mehrfarbig' },
                   ] as const
                 ).map((m) => (
                   <button
@@ -374,69 +374,20 @@ export function ManufacturerPanel({
                 }
               />
             ) : (
-              <div className="space-y-2.5 rounded-md border border-hairline p-2.5">
-                <div className="flex flex-wrap gap-1">
-                  {TRICOLOR_PRESETS.map((tp) => (
-                    <button
-                      key={tp.label}
-                      type="button"
-                      onClick={() =>
-                        onUpdateConfig((prev) => ({
-                          ...prev,
-                          manufacturerLogoColors: tp.colors,
-                        }))
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-hairline px-2 py-0.5 text-[10px] font-medium text-zinc-700 hover:border-ink"
-                    >
-                      <span className="flex -space-x-0.5">
-                        {tp.colors.map((c, idx) => (
-                          <span
-                            key={idx}
-                            className="h-2.5 w-2.5 rounded-full border border-zinc-300"
-                            style={{ backgroundColor: c }}
-                          />
-                        ))}
-                      </span>
-                      {tp.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['Links', 'Mitte', 'Rechts'] as const).map((lbl, idx) => {
-                    const colors = config.manufacturerLogoColors ?? [
-                      '#00893D',
-                      '#FFFFFF',
-                      '#DC2626',
-                    ];
-                    const current = colors[idx] ?? '#FFFFFF';
-                    return (
-                      <label key={lbl} className="space-y-1 text-[10px] text-zinc-500">
-                        <span>{lbl}</span>
-                        <div className="flex items-center gap-1 rounded border border-hairline px-1.5 py-1">
-                          <input
-                            type="color"
-                            value={current}
-                            onChange={(e) => {
-                              const next: [string, string, string] = [
-                                colors[0],
-                                colors[1],
-                                colors[2],
-                              ];
-                              next[idx] = e.target.value.toUpperCase();
-                              onUpdateConfig((prev) => ({
-                                ...prev,
-                                manufacturerLogoColors: next,
-                              }));
-                            }}
-                            className="h-4 w-5 cursor-pointer border-0 bg-transparent p-0"
-                          />
-                          <span className="font-mono text-[9px]">{current}</span>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
+              <GradientStopsEditor
+                colors={config.manufacturerLogoColors ?? ['#00893D', '#FFFFFF', '#DC2626']}
+                onChangeColors={(manufacturerLogoColors) =>
+                  onUpdateConfig((prev) => ({ ...prev, manufacturerLogoColors }))
+                }
+                style={config.manufacturerLogoGradientStyle ?? 'bands'}
+                onChangeStyle={(manufacturerLogoGradientStyle) =>
+                  onUpdateConfig((prev) => ({ ...prev, manufacturerLogoGradientStyle }))
+                }
+                angle={config.manufacturerLogoGradientAngle ?? 0}
+                onChangeAngle={(manufacturerLogoGradientAngle) =>
+                  onUpdateConfig((prev) => ({ ...prev, manufacturerLogoGradientAngle }))
+                }
+              />
             )}
           </div>
         )}
@@ -446,12 +397,13 @@ export function ManufacturerPanel({
             <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
               Eigenes HST-Logo einfärben
             </p>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
               {(
                 [
                   { id: 'none', label: 'Original' },
                   { id: 'solid', label: 'Einfarbig' },
                   { id: 'duotone', label: 'Getönt' },
+                  { id: 'gradient', label: 'Verlauf' },
                 ] as const
               ).map((tm) => (
                 <button
@@ -461,9 +413,17 @@ export function ManufacturerPanel({
                     onUpdateConfig((prev) => ({
                       ...prev,
                       customManufacturerLogoTintMode: tm.id,
+                      ...(tm.id === 'gradient'
+                        ? {
+                            customManufacturerLogoTintColors:
+                              prev.customManufacturerLogoTintColors ?? ['#111111', '#D97706'],
+                            customManufacturerLogoTintAngle:
+                              prev.customManufacturerLogoTintAngle ?? 90,
+                          }
+                        : {}),
                     }))
                   }
-                  className={`rounded-md border py-1.5 text-[11px] font-medium transition-colors ${
+                  className={`rounded-md border px-1.5 py-1.5 text-[11px] font-medium transition-colors ${
                     (config.customManufacturerLogoTintMode ?? 'none') === tm.id
                       ? 'border-ink bg-ink text-white'
                       : 'border-hairline text-zinc-600 hover:border-zinc-400'
@@ -473,14 +433,28 @@ export function ManufacturerPanel({
                 </button>
               ))}
             </div>
-            {(config.customManufacturerLogoTintMode ?? 'none') !== 'none' && (
-              <ColorSwatchPicker
-                label="Zielfarbe"
-                value={config.manufacturerLogoColor}
-                onChange={(manufacturerLogoColor) =>
-                  onUpdateConfig((prev) => ({ ...prev, manufacturerLogoColor }))
+            {(config.customManufacturerLogoTintMode ?? 'none') === 'gradient' ? (
+              <GradientStopsEditor
+                label="Logo-Verlauf"
+                colors={config.customManufacturerLogoTintColors ?? ['#111111', '#D97706']}
+                onChangeColors={(customManufacturerLogoTintColors) =>
+                  onUpdateConfig((prev) => ({ ...prev, customManufacturerLogoTintColors }))
+                }
+                angle={config.customManufacturerLogoTintAngle ?? 90}
+                onChangeAngle={(customManufacturerLogoTintAngle) =>
+                  onUpdateConfig((prev) => ({ ...prev, customManufacturerLogoTintAngle }))
                 }
               />
+            ) : (
+              (config.customManufacturerLogoTintMode ?? 'none') !== 'none' && (
+                <ColorSwatchPicker
+                  label="Zielfarbe"
+                  value={config.manufacturerLogoColor}
+                  onChange={(manufacturerLogoColor) =>
+                    onUpdateConfig((prev) => ({ ...prev, manufacturerLogoColor }))
+                  }
+                />
+              )
             )}
           </div>
         )}

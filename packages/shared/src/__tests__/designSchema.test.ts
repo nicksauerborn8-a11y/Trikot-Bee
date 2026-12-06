@@ -6,8 +6,11 @@ import {
   customTextSchema,
   designConfigSchema,
   fontFamilySchema,
+  gradientColorsSchema,
+  gradientStyleSchema,
   jerseyCutSchema,
   logoPlacementSchema,
+  logoTintModeSchema,
   logoZoneIdSchema,
   manufacturerIdSchema,
   manufacturerLogoPositionSchema,
@@ -15,8 +18,10 @@ import {
   shoulderTrimSchema,
   sidePanelSchema,
   textDecorationSchema,
+  textFillModeSchema,
   uvZonesSchema,
 } from '../designSchema.js';
+import { updateContestSchema } from '../apiSchemas.js';
 import {
   KIT_PRESETS,
   MANUFACTURER_TEMPLATES,
@@ -428,5 +433,185 @@ describe('MANUFACTURER_TEMPLATES & KIT_PRESETS', () => {
       'nike'
     );
     expect(customContrast.manufacturerLogoColor).toBe('#EAB308');
+  });
+});
+
+describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () => {
+  it('validates gradientColorsSchema (2-6 hex colors), gradientStyleSchema, textFillModeSchema, and logoTintModeSchema', () => {
+    expect(gradientColorsSchema.parse(['#111111', '#FFFFFF'])).toEqual(['#111111', '#FFFFFF']);
+    expect(
+      gradientColorsSchema.parse(['#111111', '#222222', '#333333', '#444444', '#555555', '#666666'])
+    ).toHaveLength(6);
+    expect(gradientColorsSchema.safeParse(['#111111']).success).toBe(false);
+    expect(
+      gradientColorsSchema.safeParse([
+        '#111111',
+        '#222222',
+        '#333333',
+        '#444444',
+        '#555555',
+        '#666666',
+        '#777777',
+      ]).success
+    ).toBe(false);
+    expect(gradientColorsSchema.safeParse(['#111', '#FFFFFF']).success).toBe(false);
+
+    expect(gradientStyleSchema.parse('bands')).toBe('bands');
+    expect(gradientStyleSchema.parse('smooth')).toBe('smooth');
+    expect(gradientStyleSchema.safeParse('radial').success).toBe(false);
+
+    expect(textFillModeSchema.parse('solid')).toBe('solid');
+    expect(textFillModeSchema.parse('gradient')).toBe('gradient');
+
+    for (const mode of ['none', 'solid', 'duotone', 'gradient'] as const) {
+      expect(logoTintModeSchema.parse(mode)).toBe(mode);
+    }
+  });
+
+  it('supports all 44 pattern types including the 14 new ones', () => {
+    const new14Patterns = [
+      'sunset-hoops',
+      'halftone-dots',
+      'geometric-triangles',
+      'marble-veins',
+      'cyber-circuit',
+      'art-deco',
+      'herringbone',
+      'zebra-organic',
+      'color-block-yoke',
+      'v-chest-insert',
+      'diagonal-fade',
+      'mosaic-tiles',
+      'aurora-ribbons',
+      'starburst-crest',
+    ] as const;
+
+    expect(patternTypeSchema.options).toHaveLength(44);
+    for (const p of new14Patterns) {
+      expect(patternTypeSchema.parse(p)).toBe(p);
+    }
+  });
+
+  it('supports all 12 text decorations', () => {
+    const all12Decorations = [
+      'none',
+      'shadow',
+      'double-outline',
+      'inline',
+      'curved-arch',
+      'banner',
+      'underline-stars',
+      'pro-stripe',
+      'split-tone',
+      '3d-extrude',
+      'outline-only',
+      'crest-badge',
+    ] as const;
+
+    expect(textDecorationSchema.options).toHaveLength(12);
+    for (const d of all12Decorations) {
+      expect(textDecorationSchema.parse(d)).toBe(d);
+    }
+  });
+
+  it('extends backTypographySchema, customTextSchema, logoPlacementSchema, and designConfigSchema with gradient defaults', () => {
+    const back = backTypographySchema.parse({});
+    expect(back.fillMode).toBe('solid');
+    expect(back.gradientColors).toEqual(['#111111', '#D97706']);
+    expect(back.gradientAngle).toBe(90);
+
+    const customText = customTextSchema.parse({ id: 't1', text: 'PRO' });
+    expect(customText.fillMode).toBe('solid');
+    expect(customText.gradientColors).toEqual(['#111111', '#D97706']);
+    expect(customText.gradientAngle).toBe(90);
+
+    const logo = logoPlacementSchema.parse({
+      ...makeLogo('g1'),
+      tintMode: 'gradient',
+      tintColors: ['#111111', '#D97706', '#FFFFFF'],
+      tintGradientAngle: 135,
+    });
+    expect(logo.tintColors).toEqual(['#111111', '#D97706', '#FFFFFF']);
+    expect(logo.tintGradientAngle).toBe(135);
+    expect(logoPlacementSchema.parse(makeLogo('g2')).tintGradientAngle).toBe(90);
+
+    const cfg = designConfigSchema.parse({
+      manufacturerLogoColors: ['#00893D', '#FFFFFF', '#DC2626', '#EAB308'],
+      manufacturerLogoGradientStyle: 'smooth',
+      manufacturerLogoGradientAngle: 45,
+      customManufacturerLogoTintColors: ['#1D4ED8', '#FFFFFF'],
+      customManufacturerLogoTintAngle: 180,
+    });
+    expect(cfg.manufacturerLogoColors).toHaveLength(4);
+    expect(cfg.manufacturerLogoGradientStyle).toBe('smooth');
+    expect(cfg.manufacturerLogoGradientAngle).toBe(45);
+    expect(cfg.customManufacturerLogoTintColors).toEqual(['#1D4ED8', '#FFFFFF']);
+    expect(cfg.customManufacturerLogoTintAngle).toBe(180);
+
+    expect(DEFAULT_DESIGN_CONFIG.manufacturerLogoGradientStyle).toBe('bands');
+    expect(DEFAULT_DESIGN_CONFIG.manufacturerLogoGradientAngle).toBe(0);
+    expect(DEFAULT_DESIGN_CONFIG.customManufacturerLogoTintAngle).toBe(90);
+    expect(DEFAULT_DESIGN_CONFIG.back.fillMode).toBe('solid');
+    expect(DEFAULT_DESIGN_CONFIG.back.gradientColors).toEqual(['#111111', '#D97706']);
+    expect(DEFAULT_DESIGN_CONFIG.back.gradientAngle).toBe(90);
+  });
+
+  it('includes 16 KIT_PRESETS including milano-marble, tokyo-halftone, art-deco-gold, and nordic-v-yoke', () => {
+    expect(KIT_PRESETS).toHaveLength(16);
+    for (const id of [
+      'milano-marble',
+      'tokyo-halftone',
+      'art-deco-gold',
+      'nordic-v-yoke',
+    ]) {
+      const preset = KIT_PRESETS.find((p) => p.id === id);
+      expect(preset).toBeDefined();
+      expect(preset?.config.manufacturerLogoGradientStyle).toBe('bands');
+      expect(preset?.config.manufacturerLogoGradientAngle).toBe(0);
+    }
+  });
+});
+
+describe('updateContestSchema', () => {
+  it('accepts partial updates and empty object', () => {
+    expect(updateContestSchema.parse({})).toEqual({});
+    expect(updateContestSchema.parse({ title: 'Sommer Cup' })).toEqual({ title: 'Sommer Cup' });
+    expect(
+      updateContestSchema.parse({
+        submissionStart: '2026-06-01T10:00:00Z',
+      })
+    ).toEqual({ submissionStart: '2026-06-01T10:00:00Z' });
+  });
+
+  it('enforces ordering when 2 or more dates are provided together', () => {
+    const t1 = '2026-06-01T00:00:00Z';
+    const t2 = '2026-06-05T00:00:00Z';
+    const t3 = '2026-06-10T00:00:00Z';
+
+    expect(
+      updateContestSchema.safeParse({ submissionStart: t1, votingStart: t2, votingEnd: t3 }).success
+    ).toBe(true);
+    expect(
+      updateContestSchema.safeParse({ submissionStart: t1, votingStart: t2 }).success
+    ).toBe(true);
+    expect(
+      updateContestSchema.safeParse({ votingStart: t2, votingEnd: t3 }).success
+    ).toBe(true);
+    expect(
+      updateContestSchema.safeParse({ submissionStart: t1, votingEnd: t3 }).success
+    ).toBe(true);
+
+    expect(
+      updateContestSchema.safeParse({ submissionStart: t2, votingStart: t1 }).success
+    ).toBe(false);
+    expect(
+      updateContestSchema.safeParse({ votingStart: t3, votingEnd: t2 }).success
+    ).toBe(false);
+    expect(
+      updateContestSchema.safeParse({ submissionStart: t3, votingEnd: t1 }).success
+    ).toBe(false);
+    expect(
+      updateContestSchema.safeParse({ submissionStart: t1, votingStart: t1 }).success
+    ).toBe(false);
   });
 });

@@ -250,4 +250,53 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
     }
     expect(Math.abs(bestZ - nearestTorsoZ)).toBeLessThan(0.012);
   });
+
+  it('separates collar inner neck loop (v < 0.015) from outer tipped trim face (v > 0.015)', () => {
+    const { outer, inner } = makeTestMaterials();
+    for (const cut of ALL_CUTS) {
+      const group = buildProceduralJerseyGroup(cut, outer, inner);
+      const collar = group.getObjectByName('collar') as THREE.Mesh;
+      const pos = collar.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const uv = collar.geometry.getAttribute('uv') as THREE.BufferAttribute;
+
+      let innerLoopCount = 0;
+      let outerFaceCount = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vz = pos.getZ(i) - 0.015;
+        const theta = Math.atan2(vz, vx);
+        const rim = getNeckRimPoint(theta, cut);
+        const rimR = Math.hypot(rim.x, rim.z - 0.015);
+        const vertR = Math.hypot(vx, vz);
+        const v = uv.getY(i);
+
+        if (vertR < rimR - 0.004) {
+          expect(v).toBeLessThan(0.015);
+          innerLoopCount++;
+        } else if (vertR > rimR + 0.004) {
+          expect(v).toBeGreaterThan(0.015);
+          outerFaceCount++;
+        }
+      }
+      expect(innerLoopCount).toBeGreaterThan(0);
+      expect(outerFaceCount).toBeGreaterThan(0);
+    }
+
+    const overlapGroup = buildProceduralJerseyGroup('overlap-v', outer, inner);
+    const overlapCollar = overlapGroup.getObjectByName('overlap_v_collar') as THREE.Group;
+    overlapCollar.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const uv = obj.geometry.getAttribute('uv') as THREE.BufferAttribute;
+        let minV = Infinity;
+        let maxV = -Infinity;
+        for (let i = 0; i < uv.count; i++) {
+          const v = uv.getY(i);
+          if (v < minV) minV = v;
+          if (v > maxV) maxV = v;
+        }
+        expect(minV).toBeLessThan(0.015);
+        expect(maxV).toBeGreaterThan(0.015);
+      }
+    });
+  });
 });

@@ -50,6 +50,39 @@ export const updateDesignSchema = z.object({
 });
 export type UpdateDesignInput = z.infer<typeof updateDesignSchema>;
 
+function hasValidContestDates(data: {
+  submissionStart?: string;
+  votingStart?: string;
+  votingEnd?: string;
+}): boolean {
+  if (
+    data.submissionStart &&
+    data.votingStart &&
+    new Date(data.submissionStart) >= new Date(data.votingStart)
+  ) {
+    return false;
+  }
+  if (
+    data.votingStart &&
+    data.votingEnd &&
+    new Date(data.votingStart) >= new Date(data.votingEnd)
+  ) {
+    return false;
+  }
+  if (
+    data.submissionStart &&
+    data.votingEnd &&
+    new Date(data.submissionStart) >= new Date(data.votingEnd)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+const contestDateError = {
+  message: 'submissionStart < votingStart < votingEnd muss erfüllt sein',
+};
+
 export const createContestSchema = z
   .object({
     title: z.string().trim().min(3).max(150),
@@ -61,15 +94,22 @@ export const createContestSchema = z
     maxVotesPerUser: z.number().int().min(1).max(10).default(3),
     allowSelfVote: z.boolean().default(false),
   })
-  .refine(
-    (data) =>
-      new Date(data.submissionStart) < new Date(data.votingStart) &&
-      new Date(data.votingStart) < new Date(data.votingEnd),
-    {
-      message: 'submissionStart < votingStart < votingEnd muss erfüllt sein',
-    }
-  );
+  .refine(hasValidContestDates, contestDateError);
 export type CreateContestInput = z.infer<typeof createContestSchema>;
+
+export const updateContestSchema = z
+  .object({
+    title: z.string().trim().min(3).max(150).optional(),
+    description: z.string().trim().min(5).max(3000).optional(),
+    requiredTemplateId: z.string().uuid().nullable().optional(),
+    submissionStart: z.string().datetime().optional(),
+    votingStart: z.string().datetime().optional(),
+    votingEnd: z.string().datetime().optional(),
+    maxVotesPerUser: z.number().int().min(1).max(10).optional(),
+    allowSelfVote: z.boolean().optional(),
+  })
+  .refine(hasValidContestDates, contestDateError);
+export type UpdateContestInput = z.infer<typeof updateContestSchema>;
 
 export const submitToContestSchema = z.object({
   designId: z.string().uuid(),

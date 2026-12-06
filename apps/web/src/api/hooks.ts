@@ -11,6 +11,7 @@ import type {
   RegisterInput,
   SubmitToContestInput,
   TemplateDTO,
+  UpdateContestInput,
   UpdateDesignInput,
   UserAssetDTO,
   UserDTO,
@@ -256,6 +257,34 @@ export function useCreateContestMutation() {
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.contests });
+    },
+  });
+}
+
+export function useUpdateContestMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateContestInput }) =>
+      apiFetch<{ contest: ContestDTO }>(`/api/v1/contests/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: (_data, variables) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(variables.id) });
+    },
+  });
+}
+
+export function useDeleteContestMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<void>(`/api/v1/contests/${id}`, { method: 'DELETE' }),
+    onSuccess: (_data, id) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      qc.removeQueries({ queryKey: queryKeys.contestDetail(id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.leaderboard(id) });
     },
   });
 }

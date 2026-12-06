@@ -4,14 +4,17 @@ import {
   castVoteSchema,
   createContestSchema,
   submitToContestSchema,
+  updateContestSchema,
 } from '@trikot-bee/shared';
 import {
   castContestVote,
   createContest,
+  deleteContest,
   getContestDetail,
   getContestLeaderboard,
   listContests,
   submitDesignToContest,
+  updateContest,
 } from '../../application/contestService.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
@@ -40,6 +43,19 @@ contestRoutes.post('/api/v1/contests', requireRole('MODERATOR', 'ADMIN'), async 
   const input = createContestSchema.parse(await c.req.json());
   const contest = await createContest(c.get('db'), c.get('authUser')!.sub, input);
   return c.json({ contest }, 201);
+});
+
+contestRoutes.patch('/api/v1/contests/:id', requireRole('MODERATOR', 'ADMIN'), async (c) => {
+  const { id } = contestIdParams.parse({ id: c.req.param('id') });
+  const input = updateContestSchema.parse(await c.req.json());
+  const contest = await updateContest(c.get('db'), id, input);
+  return c.json({ contest }, 200);
+});
+
+contestRoutes.delete('/api/v1/contests/:id', requireRole('ADMIN'), async (c) => {
+  const { id } = contestIdParams.parse({ id: c.req.param('id') });
+  await deleteContest(c.get('db'), c.env.MEDIA_BUCKET, id);
+  return c.body(null, 204);
 });
 
 contestRoutes.post('/api/v1/contests/:id/submit', requireAuth, async (c) => {

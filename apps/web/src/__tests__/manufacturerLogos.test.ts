@@ -45,32 +45,79 @@ describe('manufacturerLogos', () => {
     expect(getManufacturerDataUrl('none', '#111111')).toBeNull();
   });
 
-  it('supports 3-color multicolor mode across all 17 built-in brands', () => {
-    const tri: [string, string, string] = ['#00893D', '#FFFFFF', '#DC2626'];
-    for (const id of BUILTIN_BRANDS) {
-      const svg = getManufacturerSvg(id, '#111111', {
-        mode: 'multicolor',
-        colors: tri,
-      });
-      expect(svg).not.toBeNull();
-      expect(svg).toContain('#00893D');
-      expect(svg).toContain('#FFFFFF');
-      expect(svg).toContain('#DC2626');
+  it('supports 2, 3, and 5 color multicolor mode with bands, smooth, and custom angles across all 17 brands', () => {
+    const palettes = [
+      ['#111111', '#D97706'],
+      ['#00893D', '#FFFFFF', '#DC2626'],
+      ['#111111', '#DC2626', '#EAB308', '#00893D', '#1D4ED8'],
+    ] as const;
+
+    for (const colors of palettes) {
+      for (const style of ['bands', 'smooth'] as const) {
+        for (const id of BUILTIN_BRANDS) {
+          const svg = getManufacturerSvg(id, '#111111', {
+            mode: 'multicolor',
+            colors,
+            style,
+            angle: 45,
+          });
+          expect(svg).not.toBeNull();
+          for (const c of colors) {
+            expect(svg).toContain(c);
+          }
+          expect(svg).toContain('linearGradient');
+          expect(svg).toContain('url(#mfg-grad)');
+        }
+      }
     }
 
-    const adidasMulti = getManufacturerSvg('adidas', '#111111', {
+    // Adidas uses crisp 3-bar path coloring ONLY when bands + 3 colors + angle 0
+    const adidasThreeBar = getManufacturerSvg('adidas', '#111111', {
       mode: 'multicolor',
-      colors: tri,
+      colors: ['#00893D', '#FFFFFF', '#DC2626'],
+      style: 'bands',
+      angle: 0,
     });
-    expect(adidasMulti).toContain('fill="#00893D"');
-    expect(adidasMulti).toContain('fill="#FFFFFF"');
-    expect(adidasMulti).toContain('fill="#DC2626"');
+    expect(adidasThreeBar).not.toContain('linearGradient');
+    expect(adidasThreeBar).toContain('fill="#00893D"');
+    expect(adidasThreeBar).toContain('fill="#FFFFFF"');
+    expect(adidasThreeBar).toContain('fill="#DC2626"');
 
-    const trefoilMulti = getManufacturerSvg('adidas-originals', '#111111', {
+    // Rotated gradient angle updates x1/y1/x2/y2 coordinates
+    const angled = getManufacturerSvg('nike', '#111111', {
       mode: 'multicolor',
-      colors: tri,
+      colors: ['#111111', '#DC2626'],
+      style: 'smooth',
+      angle: 45,
     });
-    expect(trefoilMulti).toContain('linearGradient');
-    expect(trefoilMulti).toContain('url(#mfg-tri)');
+    expect(angled).toContain('linearGradient id="mfg-grad"');
+    expect(angled).not.toContain('x1="0%" y1="0%" x2="100%" y2="0%"');
+  });
+
+  it('renders clean emblem-only / cropped viewBoxes for adidas-originals, hummel, joma, umbro, and castore', () => {
+    const originals = getManufacturerSvg('adidas-originals', '#111111')!;
+    expect(originals).toContain('viewBox="0 0 206.5 144"');
+    expect(originals).not.toContain('M69.2 152.7');
+    const origW = Number(originals.match(/width="(\d+)"/)?.[1]);
+    const origH = Number(originals.match(/height="(\d+)"/)?.[1]);
+    expect(origH).toBeLessThan(origW);
+    expect(originals.match(/<path /g)?.length).toBe(8);
+
+    const hummel = getManufacturerSvg('hummel', '#111111')!;
+    expect(hummel).toContain('viewBox="0 0 120 120"');
+    expect(hummel.match(/<path /g)?.length).toBe(2);
+
+    const joma = getManufacturerSvg('joma', '#111111')!;
+    const jomaVb = joma.match(/viewBox="([^"]+)"/)?.[1]?.split(/\s+/).map(Number);
+    expect(jomaVb).toBeDefined();
+    expect(jomaVb![2]).toBeLessThan(60);
+
+    const umbro = getManufacturerSvg('umbro', '#111111')!;
+    expect(umbro).toContain('viewBox="4 42 184 85"');
+    expect(umbro.match(/<path /g)?.length).toBe(2);
+    expect(umbro).not.toContain('M25.456');
+
+    const castore = getManufacturerSvg('castore', '#111111')!;
+    expect(castore.match(/<path /g)?.length).toBe(4);
   });
 });

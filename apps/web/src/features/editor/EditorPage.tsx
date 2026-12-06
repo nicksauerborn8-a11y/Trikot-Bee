@@ -48,9 +48,11 @@ import {
   type RecentAssetPreview,
 } from './AssetDropPanel';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
+import { GradientStopsEditor } from './GradientStopsEditor';
 import { ManufacturerPanel } from './ManufacturerPanel';
 
 type InspectorTab = 'cut' | 'brand' | 'colors' | 'logos' | 'back';
+type PatternCategory = 'all' | 'classic' | 'geometric' | 'modern';
 
 const CUT_OPTIONS: Array<{ id: JerseyCut; label: string; desc: string }> = [
   { id: 'set-in', label: 'Rundhals (Set-In)', desc: 'Klassischer Rundkragen & Schulternaht' },
@@ -61,37 +63,62 @@ const CUT_OPTIONS: Array<{ id: JerseyCut; label: string; desc: string }> = [
   { id: 'long-sleeve', label: 'Langarm', desc: 'Winter / Auswärts' },
 ];
 
-const PATTERN_OPTIONS: Array<{ id: PatternType; label: string }> = [
-  { id: 'solid', label: 'Pur' },
-  { id: 'vertical-stripes', label: 'Streifen' },
-  { id: 'pinstripes', label: 'Nadelstreifen' },
-  { id: 'hoops', label: 'Querstreifen' },
-  { id: 'chest-band', label: 'Brustring' },
-  { id: 'center-band', label: 'Mittelband' },
-  { id: 'half-and-half', label: 'Geteilt' },
-  { id: 'quarters', label: 'Viertel' },
-  { id: 'sash', label: 'Schärpe' },
-  { id: 'double-sash', label: 'Doppel-Schärpe' },
-  { id: 'diagonal-stripes', label: 'Diagonal' },
-  { id: 'fade-stripes', label: 'Fade-Streifen' },
-  { id: 'chevron', label: 'Chevron' },
-  { id: 'checkerboard', label: 'Schachbrett' },
-  { id: 'diamond-grid', label: 'Rautengitter' },
-  { id: 'argyle', label: 'Argyle' },
-  { id: 'tartan', label: 'Tartan / Karo' },
-  { id: 'aztec', label: 'Azteken / Maya' },
-  { id: 'radial-burst', label: 'Strahlenkranz' },
-  { id: 'lightning', label: 'Blitze' },
-  { id: 'flame', label: 'Flammen' },
-  { id: 'soundwave', label: 'Soundwave' },
-  { id: 'topography', label: 'Topografie' },
-  { id: 'pixel-fade', label: 'Pixel-Fade' },
-  { id: 'gradient', label: 'Verlauf' },
-  { id: 'honeycomb', label: 'Wabe (BEE)' },
-  { id: 'camo-geo', label: 'Geo-Camo' },
-  { id: 'wave', label: 'Welle' },
-  { id: 'brush-strokes', label: 'Pinselstrich' },
-  { id: 'cross', label: 'Kreuz' },
+const PATTERN_CATEGORIES: Array<{ id: PatternCategory; label: string }> = [
+  { id: 'all', label: 'Alle' },
+  { id: 'classic', label: 'Klassisch' },
+  { id: 'geometric', label: 'Geometrisch' },
+  { id: 'modern', label: 'Modern' },
+];
+
+const PATTERN_OPTIONS: Array<{
+  id: PatternType;
+  label: string;
+  category: Exclude<PatternCategory, 'all'>;
+}> = [
+  { id: 'solid', label: 'Pur', category: 'classic' },
+  { id: 'vertical-stripes', label: 'Streifen', category: 'classic' },
+  { id: 'pinstripes', label: 'Nadelstreifen', category: 'classic' },
+  { id: 'hoops', label: 'Querstreifen', category: 'classic' },
+  { id: 'chest-band', label: 'Brustring', category: 'classic' },
+  { id: 'center-band', label: 'Mittelband', category: 'classic' },
+  { id: 'half-and-half', label: 'Geteilt', category: 'classic' },
+  { id: 'quarters', label: 'Viertel', category: 'classic' },
+  { id: 'sash', label: 'Schärpe', category: 'classic' },
+  { id: 'double-sash', label: 'Doppel-Schärpe', category: 'classic' },
+  { id: 'diagonal-stripes', label: 'Diagonal', category: 'classic' },
+  { id: 'color-block-yoke', label: 'Schulter-Block', category: 'classic' },
+  { id: 'v-chest-insert', label: 'V-Brusteinsatz', category: 'classic' },
+  { id: 'tartan', label: 'Tartan / Karo', category: 'classic' },
+  { id: 'cross', label: 'Kreuz', category: 'classic' },
+  { id: 'chevron', label: 'Chevron', category: 'geometric' },
+  { id: 'checkerboard', label: 'Schachbrett', category: 'geometric' },
+  { id: 'diamond-grid', label: 'Rautengitter', category: 'geometric' },
+  { id: 'argyle', label: 'Argyle', category: 'geometric' },
+  { id: 'aztec', label: 'Azteken / Maya', category: 'geometric' },
+  { id: 'honeycomb', label: 'Wabe (BEE)', category: 'geometric' },
+  { id: 'camo-geo', label: 'Geo-Camo', category: 'geometric' },
+  { id: 'geometric-triangles', label: 'Dreieck-Mosaik', category: 'geometric' },
+  { id: 'art-deco', label: 'Art-Déco', category: 'geometric' },
+  { id: 'herringbone', label: 'Fischgrät', category: 'geometric' },
+  { id: 'mosaic-tiles', label: 'Kachel-Mosaik', category: 'geometric' },
+  { id: 'starburst-crest', label: 'Sternen-Wappen', category: 'geometric' },
+  { id: 'fade-stripes', label: 'Fade-Streifen', category: 'modern' },
+  { id: 'diagonal-fade', label: 'Diagonal-Fade', category: 'modern' },
+  { id: 'sunset-hoops', label: 'Sunset-Streifen', category: 'modern' },
+  { id: 'gradient', label: 'Verlauf', category: 'modern' },
+  { id: 'radial-burst', label: 'Strahlenkranz', category: 'modern' },
+  { id: 'lightning', label: 'Blitze', category: 'modern' },
+  { id: 'flame', label: 'Flammen', category: 'modern' },
+  { id: 'soundwave', label: 'Soundwave', category: 'modern' },
+  { id: 'topography', label: 'Topografie', category: 'modern' },
+  { id: 'pixel-fade', label: 'Pixel-Fade', category: 'modern' },
+  { id: 'wave', label: 'Welle', category: 'modern' },
+  { id: 'brush-strokes', label: 'Pinselstrich', category: 'modern' },
+  { id: 'halftone-dots', label: 'Halftone-Raster', category: 'modern' },
+  { id: 'marble-veins', label: 'Marmor', category: 'modern' },
+  { id: 'cyber-circuit', label: 'Schaltkreis', category: 'modern' },
+  { id: 'zebra-organic', label: 'Zebra-Wellen', category: 'modern' },
+  { id: 'aurora-ribbons', label: 'Aurora-Bänder', category: 'modern' },
 ];
 
 const FONT_OPTIONS: FontFamily[] = [
@@ -116,11 +143,16 @@ const FONT_OPTIONS: FontFamily[] = [
 const DECORATION_OPTIONS: Array<{ id: TextDecoration; label: string }> = [
   { id: 'none', label: 'Pur' },
   { id: 'shadow', label: '3D-Schatten' },
+  { id: '3d-extrude', label: '3D-Extrusion' },
   { id: 'double-outline', label: 'Doppelkontur' },
   { id: 'inline', label: 'Inline' },
+  { id: 'outline-only', label: 'Outline' },
+  { id: 'pro-stripe', label: 'Pro-Streifen' },
+  { id: 'split-tone', label: '2-Ton-Split' },
   { id: 'curved-arch', label: 'Bogen' },
   { id: 'banner', label: 'Banner' },
   { id: 'underline-stars', label: 'Sterne' },
+  { id: 'crest-badge', label: 'Wappen' },
 ];
 
 const TEXT_ZONE_OPTIONS: Array<{ id: TextZoneId; label: string }> = [
@@ -152,7 +184,8 @@ export function EditorPage() {
   const rawSourceMapRef = useRef(new Map<string, File | Blob | string>());
 
   const [tab, setTab] = useState<InspectorTab>('cut');
-  const [cameraView, setCameraView] = useState<CameraViewPreset>('front');
+  const [patternCategory, setPatternCategory] = useState<PatternCategory>('all');
+  const [cameraView, setCameraView] = useState<CameraViewPreset | null>('front');
   const [selectedZone, setSelectedZone] = useState<LogoZoneId>('chest_left');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isViewportDragging, setIsViewportDragging] = useState(false);
@@ -322,6 +355,7 @@ export function EditorPage() {
             rotation: 0,
             opacity: 1,
             tintMode: 'none',
+            tintGradientAngle: 90,
           });
           placedCount++;
           lastProcessedStatus = processed.backgroundRemoved
@@ -596,21 +630,27 @@ export function EditorPage() {
 
   const isSaving = createDesign.isPending || updateDesign.isPending;
 
+  const visiblePatterns =
+    patternCategory === 'all'
+      ? PATTERN_OPTIONS
+      : PATTERN_OPTIONS.filter((p) => p.category === patternCategory);
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+    <div className="flex min-h-0 w-full max-w-full flex-1 flex-col overflow-x-hidden lg:flex-row">
       {/* Left/Center: Minimalist 3D Studio Canvas */}
       <section
         onDragEnter={handleViewportDragEnter}
         onDragOver={handleViewportDragOver}
         onDragLeave={handleViewportDragLeave}
         onDrop={(e) => handleViewportDrop(e)}
-        className="relative min-h-[420px] flex-1 bg-surface"
+        className="relative h-[46vh] min-h-[300px] w-full min-w-0 bg-surface lg:h-auto lg:flex-1"
       >
         <ThreeJerseyViewport
           ref={viewportRef}
           config={config}
           uvZones={activeTemplate?.uvZones ?? DEFAULT_UV_ZONES}
           meshUrl={activeTemplate?.meshUrl}
+          onUserOrbitStart={() => setCameraView(null)}
         />
 
         {isViewportDragging && (
@@ -654,20 +694,20 @@ export function EditorPage() {
         )}
 
         {/* Floating top-left: Title + Undo/Redo */}
-        <div className="pointer-events-none absolute left-4 top-4 right-4 flex items-center justify-between gap-2">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-md border border-hairline bg-white/90 px-3 py-1.5 backdrop-blur-sm">
+        <div className="pointer-events-none absolute left-2.5 right-2.5 top-2.5 flex flex-wrap items-center justify-between gap-2 sm:left-4 sm:right-4 sm:top-4">
+          <div className="pointer-events-auto flex min-w-0 max-w-[calc(100%-128px)] items-center gap-2 rounded-md border border-hairline bg-white/90 px-2.5 py-1.5 backdrop-blur-sm sm:max-w-none sm:px-3">
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={100}
               aria-label="Entwurfstitel"
-              className="w-40 bg-transparent text-xs font-medium text-ink outline-none sm:w-52"
+              className="w-28 min-w-0 flex-1 bg-transparent text-xs font-medium text-ink outline-none sm:w-52"
               placeholder="Entwurfstitel…"
             />
             {isDirty && (
               <span
-                className="h-1.5 w-1.5 rounded-full bg-bee"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-bee"
                 title="Ungespeicherte Änderungen"
               />
             )}
@@ -739,7 +779,7 @@ export function EditorPage() {
       </section>
 
       {/* Right: Minimalist Inspector Panel */}
-      <aside className="flex w-full shrink-0 flex-col border-t border-hairline bg-white lg:w-[348px] lg:border-l lg:border-t-0">
+      <aside className="flex w-full min-w-0 shrink-0 flex-col border-t border-hairline bg-white lg:w-[348px] lg:border-l lg:border-t-0">
         {/* Inspector Tabs */}
         <div className="grid grid-cols-5 border-b border-hairline text-xs">
           {(
@@ -940,18 +980,36 @@ export function EditorPage() {
               </div>
 
               <div className="space-y-2.5 border-t border-hairline pt-5">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-                  Muster-Overlay
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                    Muster-Overlay ({visiblePatterns.length})
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {PATTERN_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setPatternCategory(cat.id)}
+                      className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
+                        patternCategory === cat.id
+                          ? 'border-ink bg-ink text-white'
+                          : 'border-hairline text-zinc-500 hover:border-zinc-400 hover:text-ink'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {PATTERN_OPTIONS.map((p) => (
+                  {visiblePatterns.map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() =>
                         updateConfig((prev) => ({ ...prev, pattern: p.id }))
                       }
-                      className={`rounded-md border px-2.5 py-2 text-xs font-medium transition-colors ${
+                      className={`truncate rounded-md border px-2.5 py-2 text-xs font-medium transition-colors ${
                         config.pattern === p.id
                           ? 'border-ink bg-ink text-white'
                           : 'border-hairline text-zinc-600 hover:border-zinc-400'
@@ -1054,6 +1112,7 @@ export function EditorPage() {
                   rotation: 0,
                   opacity: 1,
                   tintMode: 'none',
+                  tintGradientAngle: 90,
                 })
               }
               logos={config.logos}
@@ -1145,16 +1204,75 @@ export function EditorPage() {
                 </div>
               </div>
 
-              <ColorSwatchPicker
-                label="Schriftfarbe"
-                value={config.back.textColor}
-                onChange={(textColor) =>
-                  updateConfig((prev) => ({
-                    ...prev,
-                    back: { ...prev.back, textColor },
-                  }))
-                }
-              />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-zinc-600">
+                    Füllung
+                  </span>
+                  <div className="inline-flex rounded border border-hairline p-0.5 text-[10px]">
+                    {(
+                      [
+                        { id: 'solid', label: 'Einfarbig' },
+                        { id: 'gradient', label: 'Farbverlauf' },
+                      ] as const
+                    ).map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() =>
+                          updateConfig((prev) => ({
+                            ...prev,
+                            back: {
+                              ...prev.back,
+                              fillMode: mode.id,
+                              gradientColors: prev.back.gradientColors ?? ['#111111', '#D97706'],
+                              gradientAngle: prev.back.gradientAngle ?? 90,
+                            },
+                          }))
+                        }
+                        className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                          (config.back.fillMode ?? 'solid') === mode.id
+                            ? 'bg-ink text-white'
+                            : 'text-zinc-500 hover:text-ink'
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {(config.back.fillMode ?? 'solid') === 'gradient' ? (
+                  <GradientStopsEditor
+                    label="Text-Verlauf"
+                    colors={config.back.gradientColors ?? ['#111111', '#D97706']}
+                    onChangeColors={(gradientColors) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        back: { ...prev.back, gradientColors },
+                      }))
+                    }
+                    angle={config.back.gradientAngle ?? 90}
+                    onChangeAngle={(gradientAngle) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        back: { ...prev.back, gradientAngle },
+                      }))
+                    }
+                  />
+                ) : (
+                  <ColorSwatchPicker
+                    label="Schriftfarbe"
+                    value={config.back.textColor}
+                    onChange={(textColor) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        back: { ...prev.back, textColor },
+                      }))
+                    }
+                  />
+                )}
+              </div>
 
               <ColorSwatchPicker
                 label="Konturfarbe"
@@ -1324,6 +1442,9 @@ export function EditorPage() {
                         opacity: 1,
                         letterSpacing: 40,
                         decoration: 'none',
+                        fillMode: 'solid',
+                        gradientColors: ['#111111', '#D97706'],
+                        gradientAngle: 90,
                       };
                       addCustomText(newItem);
                     }}
@@ -1498,55 +1619,110 @@ export function EditorPage() {
                           </label>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-1.5 text-[10px] text-zinc-500">
-                          <label className="space-y-0.5">
-                            <span>Farbe</span>
-                            <div className="flex items-center gap-1 rounded border border-hairline px-1.5 py-0.5">
-                              <input
-                                type="color"
-                                value={ct.color}
-                                onChange={(e) =>
-                                  updateCustomText(ct.id, {
-                                    color: e.target.value.toUpperCase(),
-                                  })
-                                }
-                                className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
-                              />
-                              <span className="font-mono text-[9px]">{ct.color}</span>
+                        <div className="space-y-2 border-t border-hairline pt-2">
+                          <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
+                            <span>Füllung</span>
+                            <div className="inline-flex rounded border border-hairline p-0.5">
+                              {(
+                                [
+                                  { id: 'solid', label: 'Einfarbig' },
+                                  { id: 'gradient', label: 'Farbverlauf' },
+                                ] as const
+                              ).map((mode) => (
+                                <button
+                                  key={mode.id}
+                                  type="button"
+                                  onClick={() =>
+                                    updateCustomText(ct.id, {
+                                      fillMode: mode.id,
+                                      gradientColors: ct.gradientColors ?? ['#111111', '#D97706'],
+                                      gradientAngle: ct.gradientAngle ?? 90,
+                                    })
+                                  }
+                                  className={`rounded px-1.5 py-0.5 font-medium transition-colors ${
+                                    (ct.fillMode ?? 'solid') === mode.id
+                                      ? 'bg-ink text-white'
+                                      : 'text-zinc-500 hover:text-ink'
+                                  }`}
+                                >
+                                  {mode.label}
+                                </button>
+                              ))}
                             </div>
-                          </label>
-                          <label className="space-y-0.5">
-                            <span>Kontur</span>
-                            <div className="flex items-center gap-1 rounded border border-hairline px-1.5 py-0.5">
-                              <input
-                                type="color"
-                                value={ct.strokeColor}
-                                onChange={(e) =>
-                                  updateCustomText(ct.id, {
-                                    strokeColor: e.target.value.toUpperCase(),
-                                  })
-                                }
-                                className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
-                              />
-                              <span className="font-mono text-[9px]">{ct.strokeColor}</span>
-                            </div>
-                          </label>
-                          <label className="space-y-0.5">
-                            <span>Stärke {ct.strokeWidth}px</span>
-                            <input
-                              type="range"
-                              min={0}
-                              max={8}
-                              step={1}
-                              value={ct.strokeWidth}
-                              onChange={(e) =>
-                                updateCustomText(ct.id, {
-                                  strokeWidth: Number(e.target.value),
-                                })
+                          </div>
+
+                          {(ct.fillMode ?? 'solid') === 'gradient' && (
+                            <GradientStopsEditor
+                              label="Text-Verlauf"
+                              colors={ct.gradientColors ?? ['#111111', '#D97706']}
+                              onChangeColors={(gradientColors) =>
+                                updateCustomText(ct.id, { gradientColors })
                               }
-                              className="w-full"
+                              angle={ct.gradientAngle ?? 90}
+                              onChangeAngle={(gradientAngle) =>
+                                updateCustomText(ct.id, { gradientAngle })
+                              }
                             />
-                          </label>
+                          )}
+
+                          <div
+                            className={`grid gap-1.5 text-[10px] text-zinc-500 ${
+                              (ct.fillMode ?? 'solid') === 'gradient'
+                                ? 'grid-cols-2'
+                                : 'grid-cols-3'
+                            }`}
+                          >
+                            {(ct.fillMode ?? 'solid') === 'solid' && (
+                              <label className="space-y-0.5">
+                                <span>Farbe</span>
+                                <div className="flex items-center gap-1 rounded border border-hairline px-1.5 py-0.5">
+                                  <input
+                                    type="color"
+                                    value={ct.color}
+                                    onChange={(e) =>
+                                      updateCustomText(ct.id, {
+                                        color: e.target.value.toUpperCase(),
+                                      })
+                                    }
+                                    className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                                  />
+                                  <span className="truncate font-mono text-[9px]">{ct.color}</span>
+                                </div>
+                              </label>
+                            )}
+                            <label className="space-y-0.5">
+                              <span>Kontur</span>
+                              <div className="flex items-center gap-1 rounded border border-hairline px-1.5 py-0.5">
+                                <input
+                                  type="color"
+                                  value={ct.strokeColor}
+                                  onChange={(e) =>
+                                    updateCustomText(ct.id, {
+                                      strokeColor: e.target.value.toUpperCase(),
+                                    })
+                                  }
+                                  className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                                />
+                                <span className="truncate font-mono text-[9px]">{ct.strokeColor}</span>
+                              </div>
+                            </label>
+                            <label className="space-y-0.5">
+                              <span>Stärke {ct.strokeWidth}px</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={8}
+                                step={1}
+                                value={ct.strokeWidth}
+                                onChange={(e) =>
+                                  updateCustomText(ct.id, {
+                                    strokeWidth: Number(e.target.value),
+                                  })
+                                }
+                                className="w-full"
+                              />
+                            </label>
+                          </div>
                         </div>
                       </div>
                     ))}

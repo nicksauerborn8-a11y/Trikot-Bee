@@ -199,9 +199,17 @@ function buildSleeveGeometry(
       ? THREE.MathUtils.lerp(0.58, 1.08, Math.pow(t, 0.8))
       : THREE.MathUtils.lerp(0.56, 0.8, t);
 
-    const rootEase = t < 0.18 ? THREE.MathUtils.lerp(0.95, 1, t / 0.18) : 1;
+    let rootEase = 1;
+    let deltoidZ = 0;
+    if (t < 0.22) {
+      const k = t / 0.22;
+      const smooth = k * k * (3 - 2 * k);
+      rootEase = THREE.MathUtils.lerp(0.93, 1, smooth);
+      deltoidZ = Math.sin(k * Math.PI) * 0.006;
+    }
     const radiusY = THREE.MathUtils.lerp(0.116, isLong ? 0.08 : 0.106, Math.pow(t, 0.85)) * rootEase;
-    const radiusZ = THREE.MathUtils.lerp(0.112, isLong ? 0.078 : 0.104, Math.pow(t, 0.85)) * rootEase;
+    const radiusZ =
+      THREE.MathUtils.lerp(0.112, isLong ? 0.078 : 0.104, Math.pow(t, 0.85)) * rootEase + deltoidZ;
 
     const bend = isLong ? Math.sin(t * Math.PI) * 0.03 : Math.sin(t * Math.PI) * 0.004;
     const cx = shoulderX + dir * Math.cos(angleDown) * (t * length);
@@ -279,17 +287,23 @@ function buildCollarGeometry(cut: JerseyCut): THREE.BufferGeometry {
     const rx = cosT / len;
     const rz = sinT / len;
 
-    // Gentle outward fold-over collar lip for polo
+    // Gentle outward fold-over collar lip for polo & smooth side taper near shoulder corners (theta = 0 / PI)
     const poloFlare = isPolo ? 0.009 * (0.6 + 0.4 * Math.max(0, -sinT)) : 0;
+    const sideTaper = 1 - 0.22 * cosT * cosT;
+    const baseLift = (isPolo ? 0.005 : 0.0005) * (1 - 0.6 * cosT * cosT);
 
     for (let j = 0; j <= tubeSegs; j++) {
       const tv = j / tubeSegs;
       const phi = tv * Math.PI * 2;
-      const offsetR = Math.cos(phi) * tubeRadius * 0.92 + poloFlare * Math.max(0, Math.cos(phi));
-      const offsetY = Math.sin(phi) * (isPolo ? tubeRadius * 1.15 : tubeRadius * 0.72);
+      const cosPhi = Math.cos(phi);
+      const sinPhi = Math.sin(phi);
+      const offsetR = cosPhi * tubeRadius * 0.92 + poloFlare * Math.max(0, cosPhi);
+      const offsetY = sinPhi * (isPolo ? tubeRadius * 1.15 : tubeRadius * 0.72) * sideTaper;
 
-      positions.push(rim.x + rx * offsetR, rim.y + offsetY + (isPolo ? 0.006 : 0.001), rim.z + rz * offsetR);
-      uvs.push(0.05 + s * 0.9, 0.012 + tv * 0.042);
+      positions.push(rim.x + rx * offsetR, rim.y + offsetY + baseLift, rim.z + rz * offsetR);
+      // Map inner neck wall (cosPhi < 0) to solid collar edge v=0.005 so tipped stripes never bleed inside
+      const collarV = cosPhi < -1e-6 ? 0.005 : 0.016 + ((1 - sinPhi) * 0.5) * 0.04;
+      uvs.push(0.05 + s * 0.9, collarV);
     }
   }
 
@@ -459,15 +473,18 @@ export function buildProceduralJerseyGroup(
         for (let j = 0; j <= tubeSegs; j++) {
           const tv = j / tubeSegs;
           const phi = tv * Math.PI * 2;
-          const offsetR = Math.cos(phi) * tubeRadius * tipFade;
-          const offsetY = Math.sin(phi) * tubeRadius * 0.85 * tipFade;
+          const cosPhi = Math.cos(phi);
+          const sinPhi = Math.sin(phi);
+          const offsetR = cosPhi * tubeRadius * tipFade;
+          const offsetY = sinPhi * tubeRadius * 0.85 * tipFade;
           const zShift = zFrontOffset * Math.pow(s, 1.15);
           positions.push(
             rim.x + rx * offsetR,
             rim.y + offsetY - s * 0.004,
             rim.z + rz * offsetR + zShift
           );
-          uvs.push(0.15 + s * 0.7, 0.012 + tv * 0.042);
+          const collarV = cosPhi < -1e-6 ? 0.005 : 0.016 + ((1 - sinPhi) * 0.5) * 0.04;
+          uvs.push(0.15 + s * 0.7, collarV);
         }
       }
 

@@ -6,6 +6,7 @@ import {
   type FontFamily,
   type LogoTintMode,
   type TextDecoration,
+  type TextFillMode,
   type TextZoneId,
   type UvZones,
 } from '@trikot-bee/shared';
@@ -792,6 +793,388 @@ export class UvCanvasManager {
           })
         );
       }
+    } else if (pattern === 'sunset-hoops') {
+      const bands = Math.max(5, Math.round(8 / patternScale));
+      const step = panelH / bands;
+      const hoopGrad = new fabric.Gradient({
+        type: 'linear',
+        gradientUnits: 'pixels',
+        coords: { x1: 0, y1: 0, x2: panelW, y2: 0 },
+        colorStops: [
+          { offset: 0, color: accentColor },
+          { offset: 1, color: secondaryAccentColor },
+        ],
+      });
+      for (let i = 0; i < bands; i++) {
+        const progress = i / Math.max(1, bands - 1);
+        const h = step * (0.22 + progress * 0.52);
+        objects.push(
+          new fabric.Rect({
+            left: panelX,
+            top: panelY + i * step + (step - h) * 0.5,
+            width: panelW,
+            height: h,
+            fill: hoopGrad,
+            opacity: patternOpacity * (0.45 + progress * 0.5),
+          })
+        );
+      }
+    } else if (pattern === 'halftone-dots') {
+      const cols = Math.max(10, Math.round(16 / patternScale));
+      const step = panelW / cols;
+      const rows = Math.ceil(panelH / step);
+      for (let r = 0; r < rows; r++) {
+        const prog = r / Math.max(1, rows - 1);
+        const radius = step * 0.4 * Math.max(0.14, 1 - prog * 0.82);
+        for (let c = 0; c < cols; c++) {
+          const offsetX = r % 2 === 1 ? step * 0.5 : 0;
+          const cx = panelX + c * step + step * 0.5 + offsetX;
+          const cy = panelY + r * step + step * 0.5;
+          objects.push(
+            new fabric.Circle({
+              left: cx - radius,
+              top: cy - radius,
+              radius,
+              fill: (r + c) % 5 === 0 ? secondaryAccentColor : accentColor,
+              opacity: patternOpacity * (0.92 - prog * 0.45),
+            })
+          );
+        }
+      }
+    } else if (pattern === 'geometric-triangles') {
+      const cols = Math.max(4, Math.round(6 / patternScale));
+      const cellW = panelW / cols;
+      const cellH = cellW * 0.92;
+      const rows = Math.ceil(panelH / cellH) + 1;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = panelX + c * cellW;
+          const y = panelY + r * cellH;
+          const h1 = (r * 19 + c * 31) % 5;
+          const h2 = (r * 23 + c * 13) % 5;
+          if (h1 > 1) {
+            objects.push(
+              new fabric.Polygon(
+                [
+                  { x, y },
+                  { x: x + cellW, y },
+                  { x: x + cellW * 0.5, y: y + cellH },
+                ],
+                {
+                  fill: h1 === 4 ? secondaryAccentColor : accentColor,
+                  opacity: patternOpacity * (h1 === 2 ? 0.35 : 0.72),
+                }
+              )
+            );
+          }
+          if (h2 > 1) {
+            objects.push(
+              new fabric.Polygon(
+                [
+                  { x: x + cellW * 0.5, y: y + cellH },
+                  { x: x + cellW, y },
+                  { x: x + cellW * 1.5, y: y + cellH },
+                ],
+                {
+                  fill: h2 === 4 ? secondaryAccentColor : accentColor,
+                  opacity: patternOpacity * (h2 === 2 ? 0.28 : 0.62),
+                }
+              )
+            );
+          }
+        }
+      }
+    } else if (pattern === 'marble-veins') {
+      const veins = 9;
+      for (let i = 0; i < veins; i++) {
+        const pts: Array<{ x: number; y: number }> = [];
+        const baseX = panelX + (i / veins) * panelW;
+        for (let s = 0; s <= 14; s++) {
+          const t = s / 14;
+          const x =
+            baseX +
+            Math.sin(t * Math.PI * 2.4 + i * 1.3) * 85 * patternScale +
+            (t - 0.5) * panelW * 0.35;
+          const y = panelY + t * panelH;
+          pts.push({ x, y });
+        }
+        objects.push(
+          new fabric.Polyline(pts, {
+            fill: 'transparent',
+            stroke: i % 3 === 0 ? secondaryAccentColor : accentColor,
+            strokeWidth: i % 2 === 0 ? 7 : 3.5,
+            opacity: patternOpacity * (i % 3 === 0 ? 0.68 : 0.42),
+          })
+        );
+      }
+    } else if (pattern === 'cyber-circuit') {
+      const lanes = Math.max(5, Math.round(8 / patternScale));
+      const stepX = panelW / lanes;
+      for (let i = 0; i < lanes; i++) {
+        const sx = panelX + i * stepX + stepX * 0.5;
+        const jog = ((i % 2 === 0 ? 1 : -1) * stepX) * 0.45;
+        const y1 = panelY + panelH * (0.18 + (i % 3) * 0.08);
+        const y2 = panelY + panelH * (0.48 + ((i + 1) % 3) * 0.09);
+        const y3 = panelY + panelH * (0.78 - (i % 2) * 0.12);
+        const col = i % 3 === 0 ? secondaryAccentColor : accentColor;
+        objects.push(
+          new fabric.Polyline(
+            [
+              { x: sx, y: panelY },
+              { x: sx, y: y1 },
+              { x: sx + jog, y: y1 + Math.abs(jog) },
+              { x: sx + jog, y: y2 },
+              { x: sx, y: y2 + Math.abs(jog) },
+              { x: sx, y: y3 },
+            ],
+            {
+              fill: 'transparent',
+              stroke: col,
+              strokeWidth: 5,
+              opacity: patternOpacity * 0.78,
+            }
+          ),
+          new fabric.Circle({
+            left: sx - 10,
+            top: y3 - 10,
+            radius: 10,
+            fill: col,
+            opacity: patternOpacity * 0.9,
+          })
+        );
+      }
+    } else if (pattern === 'art-deco') {
+      const cell = Math.max(90, 140 * patternScale);
+      const cols = Math.ceil(panelW / cell) + 1;
+      const rows = Math.ceil(panelH / (cell * 0.7)) + 1;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cx = panelX + c * cell + (r % 2 === 1 ? cell * 0.5 : 0);
+          const cy = panelY + r * cell * 0.7 + cell * 0.5;
+          for (let ring = 1; ring <= 3; ring++) {
+            const rad = (cell * 0.48 * ring) / 3;
+            const pts: Array<{ x: number; y: number }> = [];
+            for (let k = 0; k <= 10; k++) {
+              const a = Math.PI + (k / 10) * Math.PI;
+              pts.push({ x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad });
+            }
+            objects.push(
+              new fabric.Polyline(pts, {
+                fill: 'transparent',
+                stroke: ring === 2 ? secondaryAccentColor : accentColor,
+                strokeWidth: 4,
+                opacity: patternOpacity * 0.74,
+              })
+            );
+          }
+        }
+      }
+    } else if (pattern === 'herringbone') {
+      const cols = Math.max(6, Math.round(10 / patternScale));
+      const colW = panelW / cols;
+      const rowH = colW * 0.8;
+      const rows = Math.ceil(panelH / rowH) + 2;
+      for (let r = -1; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = panelX + c * colW;
+          const y = panelY + r * rowH;
+          const slope = c % 2 === 0 ? rowH * 0.65 : -rowH * 0.65;
+          const yStart = c % 2 === 0 ? y : y + rowH * 0.65;
+          objects.push(
+            new fabric.Polygon(
+              [
+                { x, y: yStart },
+                { x: x + colW, y: yStart + slope },
+                { x: x + colW, y: yStart + slope + rowH * 0.45 },
+                { x, y: yStart + rowH * 0.45 },
+              ],
+              {
+                fill: (r + c) % 4 === 0 ? secondaryAccentColor : accentColor,
+                opacity: patternOpacity * ((r + c) % 2 === 0 ? 0.72 : 0.36),
+              }
+            )
+          );
+        }
+      }
+    } else if (pattern === 'zebra-organic') {
+      const stripes = Math.max(6, Math.round(10 / patternScale));
+      const dy = panelH / stripes;
+      for (let i = 0; i < stripes; i++) {
+        const y0 = panelY + i * dy;
+        const pts: Array<{ x: number; y: number }> = [];
+        for (let s = 0; s <= 10; s++) {
+          const t = s / 10;
+          const x = panelX + t * panelW;
+          const wave = Math.sin(t * Math.PI * 2.5 + i * 1.4) * dy * 0.35;
+          pts.push({ x, y: y0 + wave });
+        }
+        for (let s = 10; s >= 0; s--) {
+          const t = s / 10;
+          const x = panelX + t * panelW;
+          const wave = Math.sin(t * Math.PI * 2.5 + i * 1.4) * dy * 0.35;
+          const pinch = dy * (0.28 + 0.25 * Math.abs(Math.cos(t * Math.PI * 1.8 + i)));
+          pts.push({ x, y: y0 + wave + pinch });
+        }
+        objects.push(
+          new fabric.Polygon(pts, {
+            fill: i % 3 === 0 ? secondaryAccentColor : accentColor,
+            opacity: patternOpacity * 0.78,
+          })
+        );
+      }
+    } else if (pattern === 'color-block-yoke') {
+      const yokeH = panelH * 0.34 * Math.min(1.35, patternScale);
+      objects.push(
+        new fabric.Rect({
+          left: panelX,
+          top: panelY,
+          width: panelW,
+          height: yokeH,
+          fill: accentColor,
+          opacity: patternOpacity,
+        }),
+        new fabric.Rect({
+          left: panelX,
+          top: panelY + yokeH,
+          width: panelW,
+          height: 14,
+          fill: secondaryAccentColor,
+          opacity: patternOpacity,
+        })
+      );
+    } else if (pattern === 'v-chest-insert') {
+      const dropY = panelY + panelH * 0.42 * Math.min(1.25, patternScale);
+      const midX = panelX + panelW * 0.5;
+      objects.push(
+        new fabric.Polygon(
+          [
+            { x: panelX, y: panelY },
+            { x: panelX + panelW, y: panelY },
+            { x: midX, y: dropY },
+          ],
+          { fill: accentColor, opacity: patternOpacity }
+        ),
+        new fabric.Polyline(
+          [
+            { x: panelX, y: panelY + 8 },
+            { x: midX, y: dropY + 12 },
+            { x: panelX + panelW, y: panelY + 8 },
+          ],
+          {
+            fill: 'transparent',
+            stroke: secondaryAccentColor,
+            strokeWidth: 14,
+            opacity: patternOpacity,
+          }
+        )
+      );
+    } else if (pattern === 'diagonal-fade') {
+      const diagGrad = new fabric.Gradient({
+        type: 'linear',
+        gradientUnits: 'pixels',
+        coords: { x1: 0, y1: 0, x2: panelW, y2: panelH },
+        colorStops: [
+          { offset: 0, color: config.baseColor },
+          { offset: 0.5, color: accentColor },
+          { offset: 1, color: secondaryAccentColor },
+        ],
+      });
+      objects.push(
+        new fabric.Rect({
+          left: panelX,
+          top: panelY,
+          width: panelW,
+          height: panelH,
+          fill: diagGrad,
+          opacity: patternOpacity,
+        })
+      );
+    } else if (pattern === 'mosaic-tiles') {
+      const size = Math.max(36, 56 * patternScale);
+      const cols = Math.ceil(panelW / size);
+      const rows = Math.ceil(panelH / size);
+      const gap = 5;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const hash = (r * 29 + c * 43) % 7;
+          if (hash < 2) continue;
+          objects.push(
+            new fabric.Rect({
+              left: panelX + c * size + gap / 2,
+              top: panelY + r * size + gap / 2,
+              width: size - gap,
+              height: size - gap,
+              rx: 4,
+              ry: 4,
+              fill: hash >= 5 ? secondaryAccentColor : accentColor,
+              opacity: patternOpacity * (hash % 2 === 0 ? 0.72 : 0.4),
+            })
+          );
+        }
+      }
+    } else if (pattern === 'aurora-ribbons') {
+      const ribbonGrad = new fabric.Gradient({
+        type: 'linear',
+        gradientUnits: 'pixels',
+        coords: { x1: 0, y1: 0, x2: panelW, y2: panelH * 0.4 },
+        colorStops: [
+          { offset: 0, color: accentColor },
+          { offset: 0.5, color: secondaryAccentColor },
+          { offset: 1, color: accentColor },
+        ],
+      });
+      for (let i = 0; i < 4; i++) {
+        const yBase = panelY + panelH * (0.14 + i * 0.19);
+        const h = panelH * 0.11 * patternScale;
+        const pts: Array<{ x: number; y: number }> = [];
+        for (let s = 0; s <= 10; s++) {
+          const t = s / 10;
+          pts.push({
+            x: panelX + t * panelW,
+            y: yBase + Math.sin(t * Math.PI * 1.8 + i) * 55,
+          });
+        }
+        for (let s = 10; s >= 0; s--) {
+          const t = s / 10;
+          pts.push({
+            x: panelX + t * panelW,
+            y: yBase + h + Math.sin(t * Math.PI * 1.8 + i) * 55,
+          });
+        }
+        objects.push(
+          new fabric.Polygon(pts, {
+            fill: ribbonGrad,
+            opacity: patternOpacity * (0.42 + (i % 2) * 0.24),
+          })
+        );
+      }
+    } else if (pattern === 'starburst-crest') {
+      const cx = panelX + panelW * 0.5;
+      const cy = panelY + panelH * 0.34;
+      const points = Math.max(10, Math.round(16 / patternScale));
+      const outerR = Math.max(panelW, panelH) * 0.65;
+      const innerR = outerR * 0.18;
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < points * 2; i++) {
+        const a = (i / (points * 2)) * Math.PI * 2;
+        const r = i % 2 === 0 ? outerR : innerR;
+        pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+      }
+      objects.push(
+        new fabric.Polygon(pts, {
+          fill: accentColor,
+          opacity: patternOpacity * 0.55,
+        }),
+        new fabric.Circle({
+          left: cx - innerR * 0.7,
+          top: cy - innerR * 0.7,
+          radius: innerR * 0.7,
+          fill: 'transparent',
+          stroke: secondaryAccentColor,
+          strokeWidth: 8,
+          opacity: patternOpacity * 0.85,
+        })
+      );
     }
 
     for (const obj of objects) {
@@ -1187,16 +1570,67 @@ export class UvCanvasManager {
     img: HTMLImageElement,
     keyUrl: string,
     color: string,
-    mode: LogoTintMode
+    mode: LogoTintMode,
+    colors?: readonly string[],
+    angle?: number
   ): HTMLImageElement | HTMLCanvasElement {
     if (mode === 'none') return img;
-    const cacheKey = `${keyUrl}|${mode}|${color}`;
+    const colorKey = mode === 'gradient' ? `${(colors ?? []).join(',')}|${angle ?? 90}` : color;
+    const cacheKey = `${keyUrl}|${mode}|${colorKey}`;
     const hit = this.tintedCache.get(cacheKey);
     if (hit) return hit;
-    const canvas = tintImageElement(img, color, mode);
+    const canvas = tintImageElement(img, color, mode, colors, angle);
     if (this.tintedCache.size > 48) this.tintedCache.clear();
     this.tintedCache.set(cacheKey, canvas);
     return canvas;
+  }
+
+  private sampleGradientHex(colors: readonly string[], t: number): string {
+    const clamped = Math.max(0, Math.min(1, t));
+    const parsed = colors.map((hex) => {
+      const clean = /^#[0-9A-Fa-f]{6}$/.test(hex) ? hex.slice(1) : '111111';
+      return [
+        parseInt(clean.slice(0, 2), 16),
+        parseInt(clean.slice(2, 4), 16),
+        parseInt(clean.slice(4, 6), 16),
+      ] as const;
+    });
+    const pos = clamped * (parsed.length - 1);
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(parsed.length - 1, i0 + 1);
+    const f = pos - i0;
+    const c0 = parsed[i0]!;
+    const c1 = parsed[i1]!;
+    const toHex = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+    return `#${toHex(c0[0] + (c1[0] - c0[0]) * f)}${toHex(c0[1] + (c1[1] - c0[1]) * f)}${toHex(c0[2] + (c1[2] - c0[2]) * f)}`;
+  }
+
+  private createTextGradient(
+    w: number,
+    h: number,
+    colors: readonly string[],
+    angle = 90
+  ): fabric.Gradient<'linear'> {
+    const rad = (angle * Math.PI) / 180;
+    const dx = Math.cos(rad);
+    const dy = Math.sin(rad);
+    const halfSpan = Math.abs(dx) * (w / 2) + Math.abs(dy) * (h / 2);
+    const cx = w / 2;
+    const cy = h / 2;
+    return new fabric.Gradient({
+      type: 'linear',
+      gradientUnits: 'pixels',
+      coords: {
+        x1: cx - dx * halfSpan,
+        y1: cy - dy * halfSpan,
+        x2: cx + dx * halfSpan,
+        y2: cy + dy * halfSpan,
+      },
+      colorStops: colors.map((c, i) => ({
+        offset: colors.length > 1 ? i / (colors.length - 1) : 0,
+        color: c,
+      })),
+    });
   }
 
   private addDecoratedText(opts: {
@@ -1213,6 +1647,9 @@ export class UvCanvasManager {
     opacity?: number;
     aspectX: number;
     decoration: TextDecoration;
+    fillMode?: TextFillMode;
+    gradientColors?: readonly string[];
+    gradientAngle?: number;
   }): void {
     const {
       text,
@@ -1228,8 +1665,14 @@ export class UvCanvasManager {
       opacity = 1,
       aspectX,
       decoration,
+      fillMode = 'solid',
+      gradientColors,
+      gradientAngle = 90,
     } = opts;
     if (!text.trim()) return;
+
+    const useGradient = fillMode === 'gradient' && (gradientColors?.length ?? 0) >= 2;
+    const gradPalette = useGradient ? gradientColors!.slice(0, 6) : null;
 
     if (decoration === 'curved-arch') {
       const chars = Array.from(text);
@@ -1246,22 +1689,43 @@ export class UvCanvasManager {
         opacity,
       });
 
-      chars.forEach((ch, idx) => {
+      const radGrad = (gradientAngle * Math.PI) / 180;
+      const gCos = Math.cos(radGrad);
+      const gSin = Math.sin(radGrad);
+      const pts = chars.map((_, idx) => {
         const thetaDeg = -totalSpanDeg / 2 + idx * stepDeg;
         const rad = (thetaDeg * Math.PI) / 180;
-        const x = Math.sin(rad) * radius;
-        const y = (1 - Math.cos(rad)) * radius - fontSize * 0.25;
+        return {
+          thetaDeg,
+          x: Math.sin(rad) * radius,
+          y: (1 - Math.cos(rad)) * radius - fontSize * 0.25,
+        };
+      });
+      const projs = pts.map((p) => p.x * gCos + p.y * gSin);
+      const minProj = Math.min(...projs);
+      const maxProj = Math.max(...projs);
+      const projSpan = maxProj - minProj;
+
+      chars.forEach((ch, idx) => {
+        const pt = pts[idx]!;
+        const tChar =
+          projSpan > 1e-3
+            ? (projs[idx]! - minProj) / projSpan
+            : chars.length > 1
+              ? idx / (chars.length - 1)
+              : 0.5;
+        const charColor = gradPalette ? this.sampleGradientHex(gradPalette, tChar) : color;
         group.add(
           new fabric.FabricText(ch, {
-            left: x,
-            top: y,
+            left: pt.x,
+            top: pt.y,
             originX: 'center',
             originY: 'center',
-            angle: thetaDeg,
+            angle: pt.thetaDeg,
             fontFamily,
             fontSize,
             fontWeight: '700',
-            fill: color,
+            fill: charColor,
             stroke: strokeWidth > 0 ? strokeColor : undefined,
             strokeWidth,
           })
@@ -1285,12 +1749,15 @@ export class UvCanvasManager {
       opacity,
     };
 
+    const probe = new fabric.FabricText(text, { ...baseProps });
+    const textW = Math.max(20, probe.width ?? fontSize * text.length * 0.6);
+    const textH = Math.max(20, probe.height ?? fontSize * 1.15);
+    const mainFill: string | fabric.Gradient<'linear'> = gradPalette
+      ? this.createTextGradient(textW, textH, gradPalette, gradientAngle)
+      : color;
+
     if (decoration === 'banner') {
-      const probe = new fabric.FabricText(text, { ...baseProps });
-      const bw = Math.max(
-        120,
-        (probe.width ?? fontSize * text.length * 0.6) * aspectX + fontSize * 0.9
-      );
+      const bw = Math.max(120, textW * aspectX + fontSize * 0.9);
       const bh = fontSize * 1.45;
       this.fabricCanvas.add(
         new fabric.Rect({
@@ -1311,26 +1778,119 @@ export class UvCanvasManager {
       );
     }
 
+    if (decoration === 'crest-badge') {
+      const bw = Math.max(120, textW * aspectX + fontSize * 0.95);
+      const bh = fontSize * 1.65;
+      const hw = bw / 2;
+      const hh = bh / 2;
+      const crest = new fabric.Polygon(
+        [
+          { x: -hw, y: -hh },
+          { x: hw, y: -hh },
+          { x: hw, y: hh * 0.32 },
+          { x: 0, y: hh * 1.12 },
+          { x: -hw, y: hh * 0.32 },
+        ],
+        {
+          left,
+          top,
+          originX: 'center',
+          originY: 'center',
+          fill: strokeColor,
+          stroke: color,
+          strokeWidth: Math.max(3, strokeWidth + 2),
+          angle,
+          opacity: opacity * 0.92,
+        }
+      );
+      this.fabricCanvas.add(crest);
+    }
+
     if (decoration === 'double-outline') {
       this.fabricCanvas.add(
         new fabric.FabricText(text, {
           ...baseProps,
-          fill: color,
+          fill: mainFill,
           stroke: color,
           strokeWidth: strokeWidth * 2 + 8,
         }),
         new fabric.FabricText(text, {
           ...baseProps,
-          fill: color,
+          fill: mainFill,
           stroke: strokeColor,
           strokeWidth: strokeWidth + 4,
         })
       );
     }
 
+    if (decoration === '3d-extrude') {
+      const steps = 5;
+      const stepOff = Math.max(1.8, fontSize * 0.022);
+      for (let s = steps; s >= 1; s--) {
+        this.fabricCanvas.add(
+          new fabric.FabricText(text, {
+            ...baseProps,
+            left: left + s * stepOff * aspectX,
+            top: top + s * stepOff,
+            fill: strokeColor,
+            stroke: strokeColor,
+            strokeWidth: Math.max(1, strokeWidth),
+          })
+        );
+      }
+    }
+
+    if (decoration === 'outline-only') {
+      this.fabricCanvas.add(
+        new fabric.FabricText(text, {
+          ...baseProps,
+          fill: 'transparent',
+          stroke: mainFill,
+          strokeWidth: Math.max(3, strokeWidth + fontSize * 0.055),
+        })
+      );
+      return;
+    }
+
+    if (decoration === 'split-tone') {
+      const topClip = new fabric.Rect({
+        left: -textW,
+        top: -textH,
+        width: textW * 2,
+        height: textH,
+        originX: 'left',
+        originY: 'top',
+      });
+      const botClip = new fabric.Rect({
+        left: -textW,
+        top: 0,
+        width: textW * 2,
+        height: textH,
+        originX: 'left',
+        originY: 'top',
+      });
+      this.fabricCanvas.add(
+        new fabric.FabricText(text, {
+          ...baseProps,
+          fill: mainFill,
+          stroke: strokeWidth > 0 ? strokeColor : undefined,
+          strokeWidth,
+          clipPath: topClip,
+        }),
+        new fabric.FabricText(text, {
+          ...baseProps,
+          fill: strokeColor === color ? '#D97706' : strokeColor,
+          stroke: strokeWidth > 0 ? color : undefined,
+          strokeWidth,
+          clipPath: botClip,
+        })
+      );
+      return;
+    }
+
     const mainText = new fabric.FabricText(text, {
       ...baseProps,
-      fill: color,
+      fill: mainFill,
       stroke: strokeWidth > 0 ? strokeColor : undefined,
       strokeWidth,
       shadow:
@@ -1345,6 +1905,23 @@ export class UvCanvasManager {
     });
     this.fabricCanvas.add(mainText);
 
+    if (decoration === 'pro-stripe') {
+      this.fabricCanvas.add(
+        new fabric.FabricText(text, {
+          ...baseProps,
+          fill: 'transparent',
+          stroke: strokeColor,
+          strokeWidth: Math.max(2, fontSize * 0.045),
+        }),
+        new fabric.FabricText(text, {
+          ...baseProps,
+          fill: 'transparent',
+          stroke: color,
+          strokeWidth: Math.max(1, fontSize * 0.018),
+        })
+      );
+    }
+
     if (decoration === 'inline') {
       this.fabricCanvas.add(
         new fabric.FabricText(text, {
@@ -1357,10 +1934,7 @@ export class UvCanvasManager {
     }
 
     if (decoration === 'underline-stars') {
-      const approxW = Math.max(
-        110,
-        (mainText.width ?? fontSize * text.length * 0.55) * aspectX
-      );
+      const approxW = Math.max(110, textW * aspectX);
       const lineY = top + fontSize * 0.68;
       this.fabricCanvas.add(
         new fabric.Rect({
@@ -1370,7 +1944,7 @@ export class UvCanvasManager {
           originY: 'center',
           width: approxW,
           height: Math.max(4, Math.round(fontSize * 0.09)),
-          fill: color,
+          fill: mainFill,
           angle,
           opacity,
         }),
@@ -1403,6 +1977,8 @@ export class UvCanvasManager {
         : getManufacturerDataUrl(config.manufacturer, config.manufacturerLogoColor, {
             mode: config.manufacturerLogoMode,
             colors: config.manufacturerLogoColors,
+            style: config.manufacturerLogoGradientStyle,
+            angle: config.manufacturerLogoGradientAngle,
           });
 
     const fontsUsed = new Set<string>([
@@ -1511,6 +2087,9 @@ export class UvCanvasManager {
         strokeWidth: config.back.strokeWidth * 0.6,
         aspectX: TORSO_UV_ASPECT,
         decoration: config.back.decoration === 'curved-arch' ? 'none' : config.back.decoration,
+        fillMode: config.back.fillMode,
+        gradientColors: config.back.gradientColors,
+        gradientAngle: config.back.gradientAngle,
       });
     }
 
@@ -1545,6 +2124,9 @@ export class UvCanvasManager {
         charSpacing: 80,
         aspectX: TORSO_UV_ASPECT,
         decoration: config.back.decoration ?? 'none',
+        fillMode: config.back.fillMode,
+        gradientColors: config.back.gradientColors,
+        gradientAngle: config.back.gradientAngle,
       });
     }
 
@@ -1563,6 +2145,9 @@ export class UvCanvasManager {
           config.back.decoration === 'curved-arch'
             ? 'none'
             : (config.back.decoration ?? 'none'),
+        fillMode: config.back.fillMode,
+        gradientColors: config.back.gradientColors,
+        gradientAngle: config.back.gradientAngle,
       });
     }
 
@@ -1582,7 +2167,9 @@ export class UvCanvasManager {
               mfgImg,
               mfgUrl,
               config.manufacturerLogoColor,
-              config.customManufacturerLogoTintMode
+              config.customManufacturerLogoTintMode,
+              config.customManufacturerLogoTintColors ?? config.manufacturerLogoColors,
+              config.customManufacturerLogoTintAngle
             )
           : mfgImg;
 
@@ -1593,12 +2180,12 @@ export class UvCanvasManager {
         const maxW = mfgZone.width * TEXTURE_SIZE * 0.92 * scaleMult;
         const maxH = mfgZone.height * TEXTURE_SIZE * 0.92 * scaleMult;
         const fitScale = Math.min(maxW / (imgW * TORSO_UV_ASPECT), maxH / imgH);
-        const posX =
-          (mfgZone.x + mfgZone.width / 2 + (config.manufacturerLogoOffsetX ?? 0) * 0.14) *
-          TEXTURE_SIZE;
-        const posY =
-          (mfgZone.y + mfgZone.height / 2 + (config.manufacturerLogoOffsetY ?? 0) * 0.14) *
-          TEXTURE_SIZE;
+        const rawU =
+          mfgZone.x + mfgZone.width / 2 + (config.manufacturerLogoOffsetX ?? 0) * 0.14;
+        const rawV =
+          mfgZone.y + mfgZone.height / 2 + (config.manufacturerLogoOffsetY ?? 0) * 0.14;
+        const posX = Math.max(0.075, Math.min(0.425, rawU)) * TEXTURE_SIZE;
+        const posY = Math.max(0.14, Math.min(0.56, rawV)) * TEXTURE_SIZE;
 
         this.fabricCanvas.add(
           new fabric.FabricImage(mfgSource, {
@@ -1630,7 +2217,9 @@ export class UvCanvasManager {
               img,
               logo.assetUrl,
               logo.tintColor ?? config.accentColor,
-              logo.tintMode!
+              logo.tintMode!,
+              logo.tintColors,
+              logo.tintGradientAngle
             )
           : img;
 
@@ -1672,6 +2261,9 @@ export class UvCanvasManager {
         opacity: ct.opacity,
         aspectX: anchor.aspectX,
         decoration: ct.decoration,
+        fillMode: ct.fillMode,
+        gradientColors: ct.gradientColors,
+        gradientAngle: ct.gradientAngle,
       });
     }
 

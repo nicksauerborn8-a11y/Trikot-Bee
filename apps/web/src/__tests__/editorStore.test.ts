@@ -13,6 +13,7 @@ function makeLogo(id: string, zone: LogoPlacement['zone'] = 'chest_left'): LogoP
     rotation: 0,
     opacity: 1,
     tintMode: 'none',
+    tintGradientAngle: 90,
   };
 }
 
@@ -109,6 +110,9 @@ describe('editorStore', () => {
       opacity: 1,
       letterSpacing: 40,
       decoration: 'banner',
+      fillMode: 'solid',
+      gradientColors: ['#111111', '#D97706'],
+      gradientAngle: 90,
     };
 
     useEditorStore.getState().addCustomText(textItem);

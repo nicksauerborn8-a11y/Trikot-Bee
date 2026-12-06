@@ -2,23 +2,32 @@ import {
   ArrowLeft,
   Award,
   Check,
+  Pencil,
   Plus,
   RotateCw,
   Send,
   ThumbsUp,
+  Trash2,
   X,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import type { ContestDTO, ContestPhase, ContestSubmissionDTO } from '@trikot-bee/shared';
+import { useEffect, useState, type FormEvent } from 'react';
+import type {
+  ContestDTO,
+  ContestPhase,
+  ContestSubmissionDTO,
+  TemplateDTO,
+} from '@trikot-bee/shared';
 import {
   useCastVoteMutation,
   useContestDetail,
   useContestLeaderboard,
   useContests,
   useCreateContestMutation,
+  useDeleteContestMutation,
   useMyDesigns,
   useSubmitToContestMutation,
   useTemplates,
+  useUpdateContestMutation,
 } from '../../api/hooks';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -35,6 +44,16 @@ function formatDate(iso: string): string {
     month: '2-digit',
     year: 'numeric',
   });
+}
+
+function toDatetimeLocalValue(isoOrMs: string | number): string {
+  const d = new Date(isoOrMs);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fromDatetimeLocalValue(val: string): string {
+  return new Date(val).toISOString();
 }
 
 function PhaseBadge({ phase }: { phase: ContestPhase }) {
@@ -124,9 +143,17 @@ function SubmissionCard({
 
 function ContestDetailView({
   contestId,
+  canEdit,
+  canDelete,
+  onEdit,
+  onDelete,
   onBack,
 }: {
   contestId: string;
+  canEdit: boolean;
+  canDelete: boolean;
+  onEdit: (contest: ContestDTO) => void;
+  onDelete: (contest: ContestDTO) => void;
   onBack: () => void;
 }) {
   const user = useAuthStore((s) => s.user);
@@ -188,7 +215,7 @@ function ContestDetailView({
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
+    <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
       <button
         type="button"
         onClick={onBack}
@@ -207,14 +234,35 @@ function ContestDetailView({
           <p className="text-xs leading-relaxed text-zinc-600">
             {contest.description}
           </p>
-          <div className="flex flex-wrap gap-4 pt-1 font-mono text-[11px] text-zinc-500">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 font-mono text-[11px] text-zinc-500">
             <span>Einreichung: {formatDate(contest.submissionStart)} – {formatDate(contest.votingStart)}</span>
             <span>Voting: {formatDate(contest.votingStart)} – {formatDate(contest.votingEnd)}</span>
             <span>Max. Stimmen: {contest.maxVotesPerUser}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit(contest)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:border-ink hover:text-ink"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Bearbeiten
+            </button>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => onDelete(contest)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-3 py-2 text-xs font-medium text-red-600 transition-colors hover:border-red-300 hover:bg-red-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Löschen
+            </button>
+          )}
+
           {contest.phase === 'SUBMISSION' && (
             <button
               type="button"
@@ -434,220 +482,532 @@ function ContestDetailView({
   );
 }
 
-export function ContestsPage() {
-  const user = useAuthStore((s) => s.user);
-  const [selectedContestId, setSelectedContestId] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-
-  const contests = useContests();
-  const templates = useTemplates();
+function ContestFormModal({
+  contest,
+  templates,
+  onClose,
+}: {
+  contest: ContestDTO | null;
+  templates: TemplateDTO[];
+  onClose: () => void;
+}) {
+  const isEdit = Boolean(contest);
   const createContest = useCreateContestMutation();
+  const updateContest = useUpdateContestMutation();
 
   const [formTitle, setFormTitle] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formTemplateId, setFormTemplateId] = useState('');
   const [formMaxVotes, setFormMaxVotes] = useState(3);
   const [formSelfVote, setFormSelfVote] = useState(false);
+  const [subStart, setSubStart] = useState('');
+  const [voteStart, setVoteStart] = useState('');
+  const [voteEnd, setVoteEnd] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const canCreateContest = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
+  useEffect(() => {
+    if (contest) {
+      setFormTitle(contest.title);
+      setFormDesc(contest.description);
+      setFormTemplateId(contest.requiredTemplateId ?? '');
+      setFormMaxVotes(contest.maxVotesPerUser);
+      setFormSelfVote(contest.allowSelfVote);
+      setSubStart(toDatetimeLocalValue(contest.submissionStart));
+      setVoteStart(toDatetimeLocalValue(contest.votingStart));
+      setVoteEnd(toDatetimeLocalValue(contest.votingEnd));
+    } else {
+      const now = Date.now();
+      const day = 24 * 60 * 60 * 1000;
+      setFormTitle('');
+      setFormDesc('');
+      setFormTemplateId('');
+      setFormMaxVotes(3);
+      setFormSelfVote(false);
+      setSubStart(toDatetimeLocalValue(now));
+      setVoteStart(toDatetimeLocalValue(now + 7 * day));
+      setVoteEnd(toDatetimeLocalValue(now + 14 * day));
+    }
+    setFormError(null);
+  }, [contest]);
 
-  if (selectedContestId) {
-    return (
-      <ContestDetailView
-        contestId={selectedContestId}
-        onBack={() => setSelectedContestId(null)}
-      />
-    );
-  }
-
-  const handleCreate = async (e: FormEvent) => {
-    e.preventDefault();
+  const applyPreset = (preset: '7d7d' | 'voteNow' | 'test24h') => {
     const now = Date.now();
-    const day = 24 * 60 * 60 * 1000;
-    await createContest.mutateAsync({
-      title: formTitle,
-      description: formDesc,
+    const hour = 60 * 60 * 1000;
+    const day = 24 * hour;
+    if (preset === '7d7d') {
+      setSubStart(toDatetimeLocalValue(now));
+      setVoteStart(toDatetimeLocalValue(now + 7 * day));
+      setVoteEnd(toDatetimeLocalValue(now + 14 * day));
+    } else if (preset === 'voteNow') {
+      setSubStart(toDatetimeLocalValue(now - 2 * 60 * 1000));
+      setVoteStart(toDatetimeLocalValue(now));
+      setVoteEnd(toDatetimeLocalValue(now + 7 * day));
+    } else {
+      setSubStart(toDatetimeLocalValue(now));
+      setVoteStart(toDatetimeLocalValue(now + 12 * hour));
+      setVoteEnd(toDatetimeLocalValue(now + 24 * hour));
+    }
+    setFormError(null);
+  };
+
+  const isPending = createContest.isPending || updateContest.isPending;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (!subStart || !voteStart || !voteEnd) {
+      setFormError('Bitte alle drei Zeitpunkte ausfüllen.');
+      return;
+    }
+
+    const sDate = new Date(subStart);
+    const vDate = new Date(voteStart);
+    const eDate = new Date(voteEnd);
+    if (
+      Number.isNaN(sDate.getTime()) ||
+      Number.isNaN(vDate.getTime()) ||
+      Number.isNaN(eDate.getTime()) ||
+      sDate >= vDate ||
+      vDate >= eDate
+    ) {
+      setFormError(
+        'Einreichung Start muss vor Voting Start und Voting Start vor Voting Ende liegen.'
+      );
+      return;
+    }
+
+    const payload = {
+      title: formTitle.trim(),
+      description: formDesc.trim(),
       requiredTemplateId: formTemplateId || null,
-      submissionStart: new Date(now).toISOString(),
-      votingStart: new Date(now + 7 * day).toISOString(),
-      votingEnd: new Date(now + 14 * day).toISOString(),
+      submissionStart: fromDatetimeLocalValue(subStart),
+      votingStart: fromDatetimeLocalValue(voteStart),
+      votingEnd: fromDatetimeLocalValue(voteEnd),
       maxVotesPerUser: formMaxVotes,
       allowSelfVote: formSelfVote,
-    });
-    setFormTitle('');
-    setFormDesc('');
-    setCreateOpen(false);
+    };
+
+    try {
+      if (contest) {
+        await updateContest.mutateAsync({ id: contest.id, input: payload });
+      } else {
+        await createContest.mutateAsync(payload);
+      }
+      onClose();
+    } catch (err) {
+      setFormError((err as Error).message || 'Speichern fehlgeschlagen.');
+    }
   };
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-hairline pb-5">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-ink">
-            Wettbewerbe
-          </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Zeitgesteuerte Design-Contests mit eingefrorenen Einreichungen und fairer Abstimmung.
-          </p>
-        </div>
-
-        {canCreateContest && (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-hairline bg-white p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-ink">
+            {isEdit ? 'Wettbewerb bearbeiten' : 'Neuer Wettbewerb'}
+          </h2>
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-md bg-ink px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-85"
+            onClick={onClose}
+            className="text-zinc-400 hover:text-ink"
+            aria-label="Schließen"
           >
-            <Plus className="h-3.5 w-3.5" />
-            Wettbewerb anlegen
+            <X className="h-4 w-4" />
           </button>
-        )}
-      </div>
+        </div>
 
-      {contests.isLoading ? (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-28 animate-pulse rounded-lg border border-hairline bg-surface"
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+              Titel
+            </label>
+            <input
+              required
+              minLength={3}
+              maxLength={150}
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+              className="w-full rounded-md border border-hairline px-3 py-2 text-xs text-ink outline-none focus:border-ink"
             />
-          ))}
-        </div>
-      ) : (contests.data ?? []).length === 0 ? (
-        <div className="rounded-lg border border-hairline py-20 text-center text-xs text-zinc-500">
-          Aktuell keine Wettbewerbe aktiv.
-        </div>
-      ) : (
-        <div className="divide-y divide-hairline rounded-lg border border-hairline bg-white">
-          {(contests.data ?? []).map((contest: ContestDTO) => (
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+              Beschreibung
+            </label>
+            <textarea
+              required
+              minLength={5}
+              maxLength={3000}
+              rows={3}
+              value={formDesc}
+              onChange={(e) => setFormDesc(e.target.value)}
+              className="w-full rounded-md border border-hairline px-3 py-2 text-xs text-ink outline-none focus:border-ink"
+            />
+          </div>
+
+          <div className="space-y-2 rounded-md border border-hairline p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-zinc-600">Zeitplan</span>
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => applyPreset('7d7d')}
+                  className="rounded border border-hairline px-2 py-0.5 text-[10px] font-medium text-zinc-700 hover:border-ink"
+                >
+                  7T / 7T
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPreset('voteNow')}
+                  className="rounded border border-hairline px-2 py-0.5 text-[10px] font-medium text-zinc-700 hover:border-ink"
+                >
+                  Sofort Voting (7T)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPreset('test24h')}
+                  className="rounded border border-hairline px-2 py-0.5 text-[10px] font-medium text-zinc-700 hover:border-ink"
+                >
+                  Kurztest 24h
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <label className="min-w-0 space-y-1">
+                <span className="block text-[10px] text-zinc-500">Einreichung Start</span>
+                <input
+                  type="datetime-local"
+                  required
+                  value={subStart}
+                  onChange={(e) => setSubStart(e.target.value)}
+                  className="w-full rounded border border-hairline px-2 py-1.5 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="min-w-0 space-y-1">
+                <span className="block text-[10px] text-zinc-500">Voting Start</span>
+                <input
+                  type="datetime-local"
+                  required
+                  value={voteStart}
+                  onChange={(e) => setVoteStart(e.target.value)}
+                  className="w-full rounded border border-hairline px-2 py-1.5 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="min-w-0 space-y-1">
+                <span className="block text-[10px] text-zinc-500">Voting Ende</span>
+                <input
+                  type="datetime-local"
+                  required
+                  value={voteEnd}
+                  onChange={(e) => setVoteEnd(e.target.value)}
+                  className="w-full rounded border border-hairline px-2 py-1.5 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                Pflicht-Template
+              </label>
+              <select
+                value={formTemplateId}
+                onChange={(e) => setFormTemplateId(e.target.value)}
+                className="w-full rounded-md border border-hairline bg-white px-2.5 py-2 text-xs text-ink outline-none focus:border-ink"
+              >
+                <option value="">Beliebig</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                Stimmen pro Wähler
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={formMaxVotes}
+                onChange={(e) => setFormMaxVotes(Number(e.target.value))}
+                className="w-full rounded-md border border-hairline px-3 py-2 font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+            </div>
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
+            <input
+              type="checkbox"
+              checked={formSelfVote}
+              onChange={(e) => setFormSelfVote(e.target.checked)}
+              className="accent-ink"
+            />
+            Eigenstimmen erlauben
+          </label>
+
+          {formError && (
+            <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {formError}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
             <button
-              key={contest.id}
               type="button"
-              onClick={() => setSelectedContestId(contest.id)}
-              className="flex w-full flex-col justify-between gap-3 px-5 py-5 text-left transition-colors hover:bg-surface sm:flex-row sm:items-center"
+              onClick={onClose}
+              className="rounded-md border border-hairline px-3.5 py-2 text-xs font-medium text-zinc-600 hover:border-zinc-400 hover:text-ink"
             >
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2.5">
-                  <PhaseBadge phase={contest.phase} />
-                  <span className="font-mono text-[10px] text-zinc-400">
-                    {contest.submissionCount} Einreichungen
-                  </span>
-                </div>
-                <h2 className="text-sm font-semibold text-ink">{contest.title}</h2>
-                <p className="line-clamp-2 max-w-2xl text-xs text-zinc-500">
-                  {contest.description}
-                </p>
-              </div>
-
-              <div className="shrink-0 text-left font-mono text-[11px] text-zinc-500 sm:text-right">
-                <div>Voting ab {formatDate(contest.votingStart)}</div>
-                <div>Ende {formatDate(contest.votingEnd)}</div>
-              </div>
+              Abbrechen
             </button>
-          ))}
-        </div>
-      )}
+            <button
+              type="submit"
+              disabled={isPending}
+              className="rounded-md bg-ink px-4 py-2 text-xs font-medium text-white hover:opacity-85 disabled:opacity-50"
+            >
+              {isPending
+                ? 'Wird gespeichert…'
+                : isEdit
+                  ? 'Änderungen speichern'
+                  : 'Wettbewerb starten'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
 
-      {createOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
-          onClick={() => setCreateOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-lg border border-hairline bg-white p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-ink">Neuer Wettbewerb</h2>
+export function ContestsPage() {
+  const user = useAuthStore((s) => s.user);
+  const [selectedContestId, setSelectedContestId] = useState<string | null>(null);
+  const [formModal, setFormModal] = useState<{ open: boolean; contest: ContestDTO | null }>({
+    open: false,
+    contest: null,
+  });
+  const [deletingContest, setDeletingContest] = useState<ContestDTO | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const contests = useContests();
+  const templates = useTemplates();
+  const deleteContest = useDeleteContestMutation();
+
+  const canEditContest = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
+  const canDeleteContest = user?.role === 'ADMIN';
+
+  const handleConfirmDelete = async () => {
+    if (!deletingContest) return;
+    setDeleteError(null);
+    try {
+      const deletedId = deletingContest.id;
+      await deleteContest.mutateAsync(deletedId);
+      setDeletingContest(null);
+      if (selectedContestId === deletedId) {
+        setSelectedContestId(null);
+      }
+    } catch (err) {
+      setDeleteError((err as Error).message || 'Löschen fehlgeschlagen.');
+    }
+  };
+
+  return (
+    <>
+      {selectedContestId ? (
+        <ContestDetailView
+          contestId={selectedContestId}
+          canEdit={Boolean(canEditContest)}
+          canDelete={Boolean(canDeleteContest)}
+          onEdit={(contest) => setFormModal({ open: true, contest })}
+          onDelete={(contest) => {
+            setDeleteError(null);
+            setDeletingContest(contest);
+          }}
+          onBack={() => setSelectedContestId(null)}
+        />
+      ) : (
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+          <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-hairline pb-5">
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight text-ink">
+                Wettbewerbe
+              </h1>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Zeitgesteuerte Design-Contests mit eingefrorenen Einreichungen und fairer Abstimmung.
+              </p>
+            </div>
+
+            {canEditContest && (
               <button
                 type="button"
-                onClick={() => setCreateOpen(false)}
+                onClick={() => setFormModal({ open: true, contest: null })}
+                className="inline-flex items-center gap-1.5 rounded-md bg-ink px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-85"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Wettbewerb anlegen
+              </button>
+            )}
+          </div>
+
+          {contests.isLoading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-28 animate-pulse rounded-lg border border-hairline bg-surface"
+                />
+              ))}
+            </div>
+          ) : (contests.data ?? []).length === 0 ? (
+            <div className="rounded-lg border border-hairline py-20 text-center text-xs text-zinc-500">
+              Aktuell keine Wettbewerbe aktiv.
+            </div>
+          ) : (
+            <div className="divide-y divide-hairline rounded-lg border border-hairline bg-white">
+              {(contests.data ?? []).map((contest: ContestDTO) => (
+                <div
+                  key={contest.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedContestId(contest.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedContestId(contest.id);
+                    }
+                  }}
+                  className="flex w-full cursor-pointer flex-col justify-between gap-3 px-4 py-5 text-left transition-colors hover:bg-surface sm:flex-row sm:items-center sm:px-5"
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <PhaseBadge phase={contest.phase} />
+                      <span className="font-mono text-[10px] text-zinc-400">
+                        {contest.submissionCount} Einreichungen
+                      </span>
+                    </div>
+                    <h2 className="text-sm font-semibold text-ink">{contest.title}</h2>
+                    <p className="line-clamp-2 max-w-2xl text-xs text-zinc-500">
+                      {contest.description}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:flex-col sm:items-end">
+                    <div className="text-left font-mono text-[11px] text-zinc-500 sm:text-right">
+                      <div>Voting ab {formatDate(contest.votingStart)}</div>
+                      <div>Ende {formatDate(contest.votingEnd)}</div>
+                    </div>
+
+                    {(canEditContest || canDeleteContest) && (
+                      <div className="flex items-center gap-1.5">
+                        {canEditContest && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFormModal({ open: true, contest });
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-hairline bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:border-ink hover:text-ink"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Bearbeiten
+                          </button>
+                        )}
+                        {canDeleteContest && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteError(null);
+                              setDeletingContest(contest);
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-hairline bg-white px-2.5 py-1 text-[11px] font-medium text-red-600 hover:border-red-300 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Löschen
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </main>
+      )}
+
+      {formModal.open && (
+        <ContestFormModal
+          contest={formModal.contest}
+          templates={templates.data ?? []}
+          onClose={() => setFormModal({ open: false, contest: null })}
+        />
+      )}
+
+      {deletingContest && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
+          onClick={() => !deleteContest.isPending && setDeletingContest(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-lg border border-hairline bg-white p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-ink">Wettbewerb löschen</h2>
+              <button
+                type="button"
+                disabled={deleteContest.isPending}
+                onClick={() => setDeletingContest(null)}
                 className="text-zinc-400 hover:text-ink"
+                aria-label="Schließen"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+            <p className="text-xs leading-relaxed text-zinc-600">
+              Möchtest du <span className="font-medium text-ink">„{deletingContest.title}“</span>{' '}
+              wirklich löschen? Alle Einreichungen und abgegebenen Stimmen werden
+              unwiderruflich entfernt.
+            </p>
 
-            <form onSubmit={handleCreate} className="space-y-3.5">
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-zinc-600">
-                  Titel
-                </label>
-                <input
-                  required
-                  minLength={3}
-                  maxLength={150}
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  className="w-full rounded-md border border-hairline px-3 py-2 text-xs outline-none focus:border-ink"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-zinc-600">
-                  Beschreibung
-                </label>
-                <textarea
-                  required
-                  minLength={5}
-                  rows={3}
-                  value={formDesc}
-                  onChange={(e) => setFormDesc(e.target.value)}
-                  className="w-full rounded-md border border-hairline px-3 py-2 text-xs outline-none focus:border-ink"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-600">
-                    Pflicht-Template
-                  </label>
-                  <select
-                    value={formTemplateId}
-                    onChange={(e) => setFormTemplateId(e.target.value)}
-                    className="w-full rounded-md border border-hairline bg-white px-2.5 py-2 text-xs outline-none"
-                  >
-                    <option value="">Beliebig</option>
-                    {(templates.data ?? []).map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-600">
-                    Stimmen pro Wähler
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={formMaxVotes}
-                    onChange={(e) => setFormMaxVotes(Number(e.target.value))}
-                    className="w-full rounded-md border border-hairline px-3 py-2 font-mono text-xs outline-none"
-                  />
-                </div>
-              </div>
+            {deleteError && (
+              <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {deleteError}
+              </p>
+            )}
 
-              <label className="flex items-center gap-2 text-xs text-zinc-600">
-                <input
-                  type="checkbox"
-                  checked={formSelfVote}
-                  onChange={(e) => setFormSelfVote(e.target.checked)}
-                  className="accent-ink"
-                />
-                Eigenstimmen erlauben
-              </label>
-
+            <div className="mt-5 flex items-center justify-end gap-2">
               <button
-                type="submit"
-                disabled={createContest.isPending}
-                className="w-full rounded-md bg-ink py-2 text-xs font-medium text-white hover:opacity-85 disabled:opacity-50"
+                type="button"
+                disabled={deleteContest.isPending}
+                onClick={() => setDeletingContest(null)}
+                className="rounded-md border border-hairline px-3.5 py-2 text-xs font-medium text-zinc-600 hover:border-zinc-400 hover:text-ink"
               >
-                {createContest.isPending ? 'Wird erstellt…' : 'Wettbewerb starten'}
+                Abbrechen
               </button>
-            </form>
+              <button
+                type="button"
+                disabled={deleteContest.isPending}
+                onClick={() => void handleConfirmDelete()}
+                className="rounded-md bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleteContest.isPending ? 'Wird gelöscht…' : 'Endgültig löschen'}
+              </button>
+            </div>
           </div>
         </div>
       )}
-    </main>
+    </>
   );
 }

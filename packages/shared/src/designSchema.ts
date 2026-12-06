@@ -4,6 +4,15 @@ export const hexColorSchema = z
   .string()
   .regex(/^#[0-9A-Fa-f]{6}$/, 'Must be a valid 6-digit hex color');
 
+export const gradientColorsSchema = z.array(hexColorSchema).min(2).max(6);
+export type GradientColors = z.infer<typeof gradientColorsSchema>;
+
+export const gradientStyleSchema = z.enum(['bands', 'smooth']);
+export type GradientStyle = z.infer<typeof gradientStyleSchema>;
+
+export const textFillModeSchema = z.enum(['solid', 'gradient']);
+export type TextFillMode = z.infer<typeof textFillModeSchema>;
+
 export const jerseyCutSchema = z.enum([
   'set-in',
   'raglan',
@@ -45,6 +54,20 @@ export const patternTypeSchema = z.enum([
   'pixel-fade',
   'flame',
   'soundwave',
+  'sunset-hoops',
+  'halftone-dots',
+  'geometric-triangles',
+  'marble-veins',
+  'cyber-circuit',
+  'art-deco',
+  'herringbone',
+  'zebra-organic',
+  'color-block-yoke',
+  'v-chest-insert',
+  'diagonal-fade',
+  'mosaic-tiles',
+  'aurora-ribbons',
+  'starburst-crest',
 ]);
 export type PatternType = z.infer<typeof patternTypeSchema>;
 
@@ -139,10 +162,15 @@ export const textDecorationSchema = z.enum([
   'curved-arch',
   'banner',
   'underline-stars',
+  'pro-stripe',
+  'split-tone',
+  '3d-extrude',
+  'outline-only',
+  'crest-badge',
 ]);
 export type TextDecoration = z.infer<typeof textDecorationSchema>;
 
-export const logoTintModeSchema = z.enum(['none', 'solid', 'duotone']);
+export const logoTintModeSchema = z.enum(['none', 'solid', 'duotone', 'gradient']);
 export type LogoTintMode = z.infer<typeof logoTintModeSchema>;
 
 export const textZoneIdSchema = z.enum([
@@ -173,6 +201,9 @@ export const customTextSchema = z.object({
   opacity: z.number().min(0.1).max(1).default(1),
   letterSpacing: z.number().min(0).max(300).default(40),
   decoration: textDecorationSchema.default('none'),
+  fillMode: textFillModeSchema.default('solid'),
+  gradientColors: gradientColorsSchema.default(['#111111', '#D97706']),
+  gradientAngle: z.number().min(0).max(360).default(90),
 });
 export type CustomText = z.infer<typeof customTextSchema>;
 
@@ -190,6 +221,8 @@ export const logoPlacementSchema = z.object({
   opacity: z.number().min(0.1).max(1).default(1),
   tintMode: logoTintModeSchema.default('none'),
   tintColor: hexColorSchema.optional(),
+  tintColors: gradientColorsSchema.optional(),
+  tintGradientAngle: z.number().min(0).max(360).default(90),
 });
 export type LogoPlacement = z.infer<typeof logoPlacementSchema>;
 
@@ -206,6 +239,9 @@ export const backTypographySchema = z.object({
   nameScale: z.number().min(0.6).max(1.6).default(1),
   numberScale: z.number().min(0.6).max(1.4).default(1),
   decoration: textDecorationSchema.default('none'),
+  fillMode: textFillModeSchema.default('solid'),
+  gradientColors: gradientColorsSchema.default(['#111111', '#D97706']),
+  gradientAngle: z.number().min(0).max(360).default(90),
 });
 export type BackTypography = z.infer<typeof backTypographySchema>;
 
@@ -224,15 +260,17 @@ export const designConfigSchema = z.object({
   manufacturer: manufacturerIdSchema.default('none'),
   manufacturerLogoColor: hexColorSchema.default('#111111'),
   manufacturerLogoMode: z.enum(['mono', 'multicolor']).default('mono'),
-  manufacturerLogoColors: z
-    .tuple([hexColorSchema, hexColorSchema, hexColorSchema])
-    .default(['#00893D', '#FFFFFF', '#DC2626']),
+  manufacturerLogoColors: gradientColorsSchema.default(['#00893D', '#FFFFFF', '#DC2626']),
+  manufacturerLogoGradientStyle: gradientStyleSchema.default('bands'),
+  manufacturerLogoGradientAngle: z.number().min(0).max(360).default(0),
   manufacturerLogoScale: z.number().min(0.4).max(2.0).default(1),
   manufacturerLogoOffsetX: z.number().min(-1).max(1).default(0),
   manufacturerLogoOffsetY: z.number().min(-1).max(1).default(0),
   manufacturerLogoPosition: manufacturerLogoPositionSchema.default('chest_right'),
   customManufacturerLogoUrl: z.string().max(500_000).optional(),
   customManufacturerLogoTintMode: logoTintModeSchema.default('none'),
+  customManufacturerLogoTintColors: gradientColorsSchema.optional(),
+  customManufacturerLogoTintAngle: z.number().min(0).max(360).default(90),
   shoulderTrim: shoulderTrimSchema.default('none'),
   sidePanel: sidePanelSchema.default('none'),
   collarTrim: collarTrimSchema.default('solid'),
@@ -253,6 +291,9 @@ export const designConfigSchema = z.object({
     nameScale: 1,
     numberScale: 1,
     decoration: 'none',
+    fillMode: 'solid',
+    gradientColors: ['#111111', '#D97706'],
+    gradientAngle: 90,
   }),
 });
 export type DesignConfig = z.infer<typeof designConfigSchema>;

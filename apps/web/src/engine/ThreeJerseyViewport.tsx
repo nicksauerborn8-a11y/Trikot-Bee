@@ -34,6 +34,7 @@ interface JerseySceneProps {
   uvZones?: UvZones;
   meshUrl?: string | null;
   sceneApiRef: React.MutableRefObject<ThreeJerseyViewportHandle | null>;
+  onUserOrbitStart?: () => void;
 }
 
 function getCameraCoords(view: CameraViewPreset): [number, number, number] {
@@ -47,7 +48,13 @@ function getCameraCoords(view: CameraViewPreset): [number, number, number] {
   }
 }
 
-function JerseyScene({ config, uvZones, meshUrl, sceneApiRef }: JerseySceneProps) {
+function JerseyScene({
+  config,
+  uvZones,
+  meshUrl,
+  sceneApiRef,
+  onUserOrbitStart,
+}: JerseySceneProps) {
   const { gl, scene, camera } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
   const groupContainerRef = useRef<THREE.Group | null>(null);
@@ -262,6 +269,7 @@ function JerseyScene({ config, uvZones, meshUrl, sceneApiRef }: JerseySceneProps
         maxPolarAngle={Math.PI * 0.78}
         dampingFactor={0.07}
         enableDamping
+        onStart={onUserOrbitStart}
       />
     </>
   );
@@ -272,12 +280,13 @@ export interface ThreeJerseyViewportProps {
   uvZones?: UvZones;
   meshUrl?: string | null;
   className?: string;
+  onUserOrbitStart?: () => void;
 }
 
 export const ThreeJerseyViewport = forwardRef<
   ThreeJerseyViewportHandle,
   ThreeJerseyViewportProps
->(function ThreeJerseyViewport({ config, uvZones, meshUrl, className }, ref) {
+>(function ThreeJerseyViewport({ config, uvZones, meshUrl, className, onUserOrbitStart }, ref) {
   const sceneApiRef = useRef<ThreeJerseyViewportHandle | null>(null);
 
   useImperativeHandle(ref, () => ({
@@ -308,6 +317,7 @@ export const ThreeJerseyViewport = forwardRef<
           uvZones={uvZones}
           meshUrl={meshUrl}
           sceneApiRef={sceneApiRef}
+          onUserOrbitStart={onUserOrbitStart}
         />
       </Canvas>
     </div>

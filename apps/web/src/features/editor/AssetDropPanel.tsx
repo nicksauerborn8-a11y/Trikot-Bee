@@ -19,6 +19,7 @@ import {
   type UserAssetDTO,
 } from '@trikot-bee/shared';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
+import { GradientStopsEditor } from './GradientStopsEditor';
 
 export interface BgRemovalSettings {
   enabled: boolean;
@@ -533,14 +534,15 @@ export function AssetDropPanel({
 
                   {/* Per-logo recoloring controls */}
                   <div className="space-y-2 border-t border-hairline pt-2.5">
-                    <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                    <div className="space-y-1.5 text-[11px] text-zinc-500">
                       <span>Einfärben</span>
-                      <div className="inline-flex rounded border border-hairline p-0.5 text-[10px]">
+                      <div className="grid grid-cols-4 gap-1 rounded border border-hairline p-0.5 text-[10px]">
                         {(
                           [
                             { id: 'none', label: 'Original' },
                             { id: 'solid', label: 'Einfarbig' },
                             { id: 'duotone', label: 'Getönt' },
+                            { id: 'gradient', label: 'Verlauf' },
                           ] as Array<{ id: LogoTintMode; label: string }>
                         ).map((tm) => (
                           <button
@@ -550,9 +552,15 @@ export function AssetDropPanel({
                               onUpdateLogo(logo.id, {
                                 tintMode: tm.id,
                                 tintColor: logo.tintColor ?? '#111111',
+                                ...(tm.id === 'gradient'
+                                  ? {
+                                      tintColors: logo.tintColors ?? ['#111111', '#D97706'],
+                                      tintGradientAngle: logo.tintGradientAngle ?? 90,
+                                    }
+                                  : {}),
                               })
                             }
-                            className={`rounded px-1.5 py-0.5 transition-colors ${
+                            className={`rounded px-1 py-1 text-center transition-colors ${
                               (logo.tintMode ?? 'none') === tm.id
                                 ? 'bg-ink font-medium text-white'
                                 : 'text-zinc-500 hover:text-ink'
@@ -564,12 +572,26 @@ export function AssetDropPanel({
                       </div>
                     </div>
 
-                    {(logo.tintMode ?? 'none') !== 'none' && (
-                      <ColorSwatchPicker
-                        label="Logo-Zielfarbe"
-                        value={logo.tintColor ?? '#111111'}
-                        onChange={(tintColor) => onUpdateLogo(logo.id, { tintColor })}
+                    {(logo.tintMode ?? 'none') === 'gradient' ? (
+                      <GradientStopsEditor
+                        label="Logo-Verlauf"
+                        colors={logo.tintColors ?? ['#111111', '#D97706']}
+                        onChangeColors={(tintColors) =>
+                          onUpdateLogo(logo.id, { tintColors })
+                        }
+                        angle={logo.tintGradientAngle ?? 90}
+                        onChangeAngle={(tintGradientAngle) =>
+                          onUpdateLogo(logo.id, { tintGradientAngle })
+                        }
                       />
+                    ) : (
+                      (logo.tintMode ?? 'none') !== 'none' && (
+                        <ColorSwatchPicker
+                          label="Logo-Zielfarbe"
+                          value={logo.tintColor ?? '#111111'}
+                          onChange={(tintColor) => onUpdateLogo(logo.id, { tintColor })}
+                        />
+                      )
                     )}
                   </div>
                 </div>

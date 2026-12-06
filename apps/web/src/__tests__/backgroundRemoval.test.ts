@@ -243,4 +243,32 @@ describe('recolorImagePixels', () => {
     expect(light[0]).toBeLessThan(light[1]);
     expect(getPixel(out, 2, 0)[3]).toBe(0);
   });
+
+  it('recolors opaque pixels smoothly in gradient mode with 2..5 colors and angle while preserving transparency', () => {
+    const img = createBuffer(5, 3, [20, 20, 20, 255]);
+    setPixel(img, 0, 0, [0, 0, 0, 0]);
+    setPixel(img, 4, 2, [200, 200, 200, 128]);
+
+    const twoStop = recolorImagePixels(img, '#FF0000', 'gradient', ['#FF0000', '#0000FF'], 0);
+    expect(getPixel(twoStop, 0, 0)).toEqual([0, 0, 0, 0]);
+    expect(getPixel(twoStop, 0, 1)[0]).toBeGreaterThan(220);
+    expect(getPixel(twoStop, 0, 1)[2]).toBeLessThan(35);
+    expect(getPixel(twoStop, 2, 1)[0]).toBeGreaterThan(100);
+    expect(getPixel(twoStop, 2, 1)[2]).toBeGreaterThan(100);
+    expect(getPixel(twoStop, 4, 1)[2]).toBeGreaterThan(220);
+    expect(getPixel(twoStop, 4, 2)[3]).toBe(128);
+
+    // Vertical 5-stop gradient (angle 90)
+    const vImg = createBuffer(1, 5, [100, 100, 100, 255]);
+    const fiveStop = recolorImagePixels(
+      vImg,
+      '#111111',
+      'gradient',
+      ['#FF0000', '#FFFF00', '#00FF00', '#00FFFF', '#0000FF'],
+      90
+    );
+    expect(getPixel(fiveStop, 0, 0)).toEqual([255, 0, 0, 255]);
+    expect(getPixel(fiveStop, 0, 2)).toEqual([0, 255, 0, 255]);
+    expect(getPixel(fiveStop, 0, 4)).toEqual([0, 0, 255, 255]);
+  });
 });

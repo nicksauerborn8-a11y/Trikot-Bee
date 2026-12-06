@@ -316,32 +316,78 @@ export function trimTransparentBounds(img: PixelBuffer, padding = 0): PixelBuffe
   return { data: out, width: newW, height: newH };
 }
 
+function parseHexRgb(hexColor: string, fallback = '111111'): RgbColor {
+  const clean = /^#[0-9A-Fa-f]{6}$/.test(hexColor) ? hexColor.slice(1) : fallback;
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
 /**
- * Recolors non-transparent pixels to a target hex color ('solid' flat silhouette or 'duotone' preserving shading).
+ * Recolors non-transparent pixels to a target hex color ('solid' flat silhouette,
+ * 'duotone' preserving shading, or 'gradient' multi-stop linear blend along angle).
  */
 export function recolorImagePixels(
   img: PixelBuffer,
   hexColor: string,
-  mode: 'solid' | 'duotone'
+  mode: 'solid' | 'duotone' | 'gradient',
+  colors?: readonly string[],
+  angle = 90
 ): PixelBuffer {
-  const clean = /^#[0-9A-Fa-f]{6}$/.test(hexColor) ? hexColor.slice(1) : '111111';
-  const tr = parseInt(clean.slice(0, 2), 16);
-  const tg = parseInt(clean.slice(2, 4), 16);
-  const tb = parseInt(clean.slice(4, 6), 16);
-
+  const target = parseHexRgb(hexColor);
   const out = new Uint8ClampedArray(img.data);
+
+  if (mode === 'gradient') {
+    const stops = (colors && colors.length >= 2 ? colors : [hexColor, '#D97706'])
+      .slice(0, 6)
+      .map((c) => parseHexRgb(c));
+    const rad = (angle * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const { width, height } = img;
+    const halfSpan =
+      (width > 1 ? Math.abs(cos) * 0.5 : 0) + (height > 1 ? Math.abs(sin) * 0.5 : 0);
+
+    for (let y = 0; y < height; y++) {
+      const v = height > 1 ? y / (height - 1) - 0.5 : 0;
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (out[i + 3]! === 0) continue;
+
+        const u = width > 1 ? x / (width - 1) - 0.5 : 0;
+        const t =
+          halfSpan > 1e-6
+            ? Math.max(0, Math.min(1, ((u * cos + v * sin) / halfSpan + 1) * 0.5))
+            : 0.5;
+        const pos = t * (stops.length - 1);
+        const i0 = Math.floor(pos);
+        const i1 = Math.min(stops.length - 1, i0 + 1);
+        const f = pos - i0;
+        const c0 = stops[i0]!;
+        const c1 = stops[i1]!;
+
+        out[i] = clampByte(c0.r + (c1.r - c0.r) * f);
+        out[i + 1] = clampByte(c0.g + (c1.g - c0.g) * f);
+        out[i + 2] = clampByte(c0.b + (c1.b - c0.b) * f);
+      }
+    }
+    return { data: out, width, height };
+  }
+
   for (let i = 0; i < out.length; i += 4) {
     if (out[i + 3]! === 0) continue;
     if (mode === 'solid') {
-      out[i] = tr;
-      out[i + 1] = tg;
-      out[i + 2] = tb;
+      out[i] = target.r;
+      out[i + 1] = target.g;
+      out[i + 2] = target.b;
     } else {
       const lum = (0.299 * out[i]! + 0.587 * out[i + 1]! + 0.114 * out[i + 2]!) / 255;
       const factor = 0.25 + 0.95 * lum;
-      out[i] = clampByte(tr * factor);
-      out[i + 1] = clampByte(tg * factor);
-      out[i + 2] = clampByte(tb * factor);
+      out[i] = clampByte(target.r * factor);
+      out[i + 1] = clampByte(target.g * factor);
+      out[i + 2] = clampByte(target.b * factor);
     }
   }
   return { data: out, width: img.width, height: img.height };
@@ -353,7 +399,9 @@ export function recolorImagePixels(
 export function tintImageElement(
   img: HTMLImageElement,
   hexColor: string,
-  mode: 'solid' | 'duotone'
+  mode: 'solid' | 'duotone' | 'gradient',
+  colors?: readonly string[],
+  angle?: number
 ): HTMLCanvasElement {
   const w = img.naturalWidth || img.width || 1;
   const h = img.naturalHeight || img.height || 1;
@@ -368,7 +416,9 @@ export function tintImageElement(
   const recolored = recolorImagePixels(
     { data: imgData.data, width: w, height: h },
     hexColor,
-    mode
+    mode,
+    colors,
+    angle
   );
   imgData.data.set(recolored.data);
   ctx.putImageData(imgData, 0, 0);

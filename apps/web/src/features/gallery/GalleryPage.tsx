@@ -1,4 +1,4 @@
-import { Globe, Lock, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react';
+import { Globe, Lock, Pencil, Plus, RotateCw, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import type { DesignDTO } from '@trikot-bee/shared';
 import {
@@ -111,6 +111,8 @@ function DesignCard({
 
 export function GalleryPage({ onOpenInEditor }: GalleryPageProps) {
   const [scope, setScope] = useState<'mine' | 'public'>('mine');
+  const [deletingDesign, setDeletingDesign] = useState<DesignDTO | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const user = useAuthStore((s) => s.user);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
   const loadDesign = useEditorStore((s) => s.loadDesign);
@@ -129,17 +131,28 @@ export function GalleryPage({ onOpenInEditor }: GalleryPageProps) {
     onOpenInEditor();
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deletingDesign) return;
+    setDeleteError(null);
+    try {
+      await deleteDesign.mutateAsync(deletingDesign.id);
+      setDeletingDesign(null);
+    } catch (err) {
+      setDeleteError((err as Error).message || 'Löschen fehlgeschlagen.');
+    }
+  };
+
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-hairline pb-5">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight text-ink">Entwürfe</h1>
           <p className="mt-0.5 text-xs text-zinc-500">
             Private Trikot-Entwürfe sind strikt isoliert, bis du sie veröffentlichst.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <div className="inline-flex rounded-md border border-hairline p-0.5 text-xs">
             <button
               type="button"
@@ -221,9 +234,67 @@ export function GalleryPage({ onOpenInEditor }: GalleryPageProps) {
                   input: { isPublic: !design.isPublic },
                 })
               }
-              onDelete={() => deleteDesign.mutate(design.id)}
+              onDelete={() => {
+                setDeleteError(null);
+                setDeletingDesign(design);
+              }}
             />
           ))}
+        </div>
+      )}
+
+      {deletingDesign && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
+          onClick={() => !deleteDesign.isPending && setDeletingDesign(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-lg border border-hairline bg-white p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-ink">Entwurf löschen</h2>
+              <button
+                type="button"
+                disabled={deleteDesign.isPending}
+                onClick={() => setDeletingDesign(null)}
+                className="text-zinc-400 hover:text-ink"
+                aria-label="Schließen"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-zinc-600">
+              Möchtest du den Entwurf{' '}
+              <span className="font-medium text-ink">„{deletingDesign.title}“</span>{' '}
+              unwiderruflich löschen?
+            </p>
+
+            {deleteError && (
+              <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {deleteError}
+              </p>
+            )}
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleteDesign.isPending}
+                onClick={() => setDeletingDesign(null)}
+                className="rounded-md border border-hairline px-3.5 py-2 text-xs font-medium text-zinc-600 hover:border-zinc-400 hover:text-ink"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="button"
+                disabled={deleteDesign.isPending}
+                onClick={() => void handleConfirmDelete()}
+                className="rounded-md bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleteDesign.isPending ? 'Wird gelöscht…' : 'Endgültig löschen'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </main>

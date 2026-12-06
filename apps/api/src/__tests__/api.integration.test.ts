@@ -782,4 +782,296 @@ describe('API Integration (Hono + D1 + R2)', () => {
     const frozenSub1 = detail.submissions.find((s) => s.id === sub1.id)!;
     expect(frozenSub1.frozenConfigJson.baseColor).toBe('#111111');
   });
+
+  it('supports moderator/admin contest PATCH, validates merged schedule, enforces role permissions, and cascades DELETE to D1 and R2', async () => {
+    const { env, sqlite, r2Store } = createTestEnv({ seed: true });
+    const app = createApp();
+
+    const tplRes = await app.request('/api/v1/templates', {}, env);
+    const templateId = ((await tplRes.json()) as { templates: Array<{ id: string }> }).templates[0]!.id;
+
+    const loginAs = async (email: string, password: string) => {
+      const res = await app.request(
+        '/api/v1/auth/login',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        },
+        env
+      );
+      return extractCookies(res);
+    };
+
+    const registerAndLogin = async (username: string, role: 'USER' | 'MODERATOR' = 'USER') => {
+      await app.request(
+        '/api/v1/auth/register',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username,
+            email: `${username}@example.com`,
+            password: 'Password123!',
+          }),
+        },
+        env
+      );
+      if (role !== 'USER') {
+        sqlite.prepare('UPDATE users SET role = ? WHERE username = ?').run(role, username);
+      }
+      return loginAs(`${username}@example.com`, 'Password123!');
+    };
+
+    const adminCookies = await loginAs('admin@trikot-bee.local', 'Admin1234!');
+    const modCookies = await registerAndLogin('moduser', 'MODERATOR');
+    const userCookies = await registerAndLogin('plainvoter', 'USER');
+
+    const now = Date.now();
+    const day = 86_400_000;
+    const subStart = new Date(now - day).toISOString();
+    const voteStart = new Date(now + day).toISOString();
+    const voteEnd = new Date(now + 3 * day).toISOString();
+
+    // Regular USER gets 403 on POST
+    const userCreateRes = await app.request(
+      '/api/v1/contests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(userCookies) },
+        body: JSON.stringify({
+          title: 'Blocked Cup',
+          description: 'Regular user should be forbidden.',
+          submissionStart: subStart,
+          votingStart: voteStart,
+          votingEnd: voteEnd,
+        }),
+      },
+      env
+    );
+    expect(userCreateRes.status).toBe(403);
+
+    // Admin creates contest
+    const createRes = await app.request(
+      '/api/v1/contests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({
+          title: 'Original Cup',
+          description: 'Initial contest description.',
+          requiredTemplateId: null,
+          submissionStart: subStart,
+          votingStart: voteStart,
+          votingEnd: voteEnd,
+          maxVotesPerUser: 2,
+          allowSelfVote: false,
+        }),
+      },
+      env
+    );
+    expect(createRes.status).toBe(201);
+    const { contest } = (await createRes.json()) as { contest: { id: string } };
+
+    // Create a design, submit it, and cast a vote (after shifting to voting phase temporarily or allow via direct vote row)
+    const designRes = await app.request(
+      '/api/v1/designs',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(userCookies) },
+        body: JSON.stringify({
+          templateId,
+          title: 'Submission Kit',
+          configJson: DEFAULT_DESIGN_CONFIG,
+          previewFrontDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(160, 160)),
+          previewBackDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(160, 160)),
+          isPublic: false,
+        }),
+      },
+      env
+    );
+    const designId = ((await designRes.json()) as { design: { id: string } }).design.id;
+
+    const subRes = await app.request(
+      `/api/v1/contests/${contest.id}/submit`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(userCookies) },
+        body: JSON.stringify({ designId }),
+      },
+      env
+    );
+    expect(subRes.status).toBe(201);
+    const subId = ((await subRes.json()) as { submission: { id: string } }).submission.id;
+
+    // Insert a vote row to verify D1 cascade on delete
+    sqlite
+      .prepare(
+        'INSERT INTO contest_votes (id, contest_id, submission_id, voter_id, weight) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(crypto.randomUUID(), contest.id, subId, sqlite.prepare('SELECT id FROM users WHERE username = ?').get('moduser')!.id as string, 1);
+
+    // 2 design previews + 2 frozen contest snapshots in R2
+    expect(r2Store.size).toBe(4);
+
+    // Regular USER gets 403 on PATCH and DELETE
+    const userPatchRes = await app.request(
+      `/api/v1/contests/${contest.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(userCookies) },
+        body: JSON.stringify({ title: 'Hacked Title' }),
+      },
+      env
+    );
+    expect(userPatchRes.status).toBe(403);
+
+    const userDelRes = await app.request(
+      `/api/v1/contests/${contest.id}`,
+      { method: 'DELETE', headers: { Cookie: cookieHeader(userCookies) } },
+      env
+    );
+    expect(userDelRes.status).toBe(403);
+
+    // Moderator gets 403 on DELETE
+    const modDelRes = await app.request(
+      `/api/v1/contests/${contest.id}`,
+      { method: 'DELETE', headers: { Cookie: cookieHeader(modCookies) } },
+      env
+    );
+    expect(modDelRes.status).toBe(403);
+
+    // Moderator PATCH updates fields and returns 200 { contest } with submissionCount
+    const newSubStart = new Date(now - 2 * day).toISOString();
+    const newVoteStart = new Date(now + 2 * day).toISOString();
+    const newVoteEnd = new Date(now + 4 * day).toISOString();
+    const modPatchRes = await app.request(
+      `/api/v1/contests/${contest.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(modCookies) },
+        body: JSON.stringify({
+          title: 'Updated Mod Cup',
+          description: 'Updated description by moderator.',
+          submissionStart: newSubStart,
+          votingStart: newVoteStart,
+          votingEnd: newVoteEnd,
+          maxVotesPerUser: 5,
+          allowSelfVote: true,
+          requiredTemplateId: templateId,
+        }),
+      },
+      env
+    );
+    expect(modPatchRes.status).toBe(200);
+    const modPatchJson = (await modPatchRes.json()) as {
+      contest: {
+        title: string;
+        description: string;
+        submissionStart: string;
+        votingStart: string;
+        votingEnd: string;
+        maxVotesPerUser: number;
+        allowSelfVote: boolean;
+        requiredTemplateId: string | null;
+        submissionCount: number;
+      };
+    };
+    expect(modPatchJson.contest).toMatchObject({
+      title: 'Updated Mod Cup',
+      description: 'Updated description by moderator.',
+      submissionStart: newSubStart,
+      votingStart: newVoteStart,
+      votingEnd: newVoteEnd,
+      maxVotesPerUser: 5,
+      allowSelfVote: true,
+      requiredTemplateId: templateId,
+      submissionCount: 1,
+    });
+
+    // Admin PATCH can clear requiredTemplateId back to null
+    const adminPatchRes = await app.request(
+      `/api/v1/contests/${contest.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ requiredTemplateId: null }),
+      },
+      env
+    );
+    expect(adminPatchRes.status).toBe(200);
+    const adminPatchJson = (await adminPatchRes.json()) as {
+      contest: { requiredTemplateId: string | null };
+    };
+    expect(adminPatchJson.contest.requiredTemplateId).toBeNull();
+
+    // Invalid merged schedule: votingStart <= submissionStart -> 400
+    const badStartMerge = await app.request(
+      `/api/v1/contests/${contest.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ votingStart: newSubStart }),
+      },
+      env
+    );
+    expect(badStartMerge.status).toBe(400);
+
+    // Invalid merged schedule: votingEnd <= votingStart -> 400
+    const badEndMerge = await app.request(
+      `/api/v1/contests/${contest.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ votingEnd: newVoteStart }),
+      },
+      env
+    );
+    expect(badEndMerge.status).toBe(400);
+
+    // Unknown contest id -> 404 on PATCH & DELETE
+    const missingId = crypto.randomUUID();
+    const missingPatch = await app.request(
+      `/api/v1/contests/${missingId}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ title: 'Ghost Contest' }),
+      },
+      env
+    );
+    expect(missingPatch.status).toBe(404);
+
+    const missingDel = await app.request(
+      `/api/v1/contests/${missingId}`,
+      { method: 'DELETE', headers: { Cookie: cookieHeader(adminCookies) } },
+      env
+    );
+    expect(missingDel.status).toBe(404);
+
+    // Admin DELETE returns 204, removes contest + cascaded submissions/votes, and deletes frozen R2 snapshots
+    const delRes = await app.request(
+      `/api/v1/contests/${contest.id}`,
+      { method: 'DELETE', headers: { Cookie: cookieHeader(adminCookies) } },
+      env
+    );
+    expect(delRes.status).toBe(204);
+
+    const afterGet = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
+    expect(afterGet.status).toBe(404);
+
+    const subCountRow = sqlite
+      .prepare('SELECT COUNT(*) AS cnt FROM contest_submissions WHERE contest_id = ?')
+      .get(contest.id) as { cnt: number };
+    expect(subCountRow.cnt).toBe(0);
+
+    const voteCountRow = sqlite
+      .prepare('SELECT COUNT(*) AS cnt FROM contest_votes WHERE contest_id = ?')
+      .get(contest.id) as { cnt: number };
+    expect(voteCountRow.cnt).toBe(0);
+
+    // Only the user's 2 original design previews remain in R2; frozen contest snapshots are deleted
+    expect(r2Store.size).toBe(2);
+    expect(Array.from(r2Store.keys()).some((k) => k.startsWith(`contests/${contest.id}/`))).toBe(false);
+  });
 });
