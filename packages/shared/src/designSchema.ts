@@ -68,6 +68,14 @@ export const patternTypeSchema = z.enum([
   'mosaic-tiles',
   'aurora-ribbons',
   'starburst-crest',
+  'xmas-snowflakes',
+  'xmas-nordic-knit',
+  'xmas-pine-trees',
+  'xmas-candy-cane',
+  'xmas-starry-night',
+  'xmas-gift-ribbon',
+  'xmas-reindeer-knit',
+  'xmas-holly-diamonds',
 ]);
 export type PatternType = z.infer<typeof patternTypeSchema>;
 

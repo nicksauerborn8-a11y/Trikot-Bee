@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { JerseyCut } from '@trikot-bee/shared';
 import {
   buildProceduralJerseyGroup,
+  buildShoulderStripeRibbons,
   getNeckRimPoint,
 } from '../engine/proceduralJersey';
 
@@ -137,7 +138,7 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
         // Check outer-top shoulder ridge vertex at sleeve root (maximum y among root ring vertices)
         let rootMaxY = -Infinity;
         let rootTopX = 0;
-        for (let i = 0; i < 33 && i < sPos.count; i++) {
+        for (let i = 0; i < 37 && i < sPos.count; i++) {
           if (sPos.getY(i) > rootMaxY) {
             rootMaxY = sPos.getY(i);
             rootTopX = sPos.getX(i);
@@ -226,7 +227,7 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
     const sPos = rightSleeve.geometry.getAttribute('position') as THREE.BufferAttribute;
     let bestZ = 0;
     let bestY = -Infinity;
-    for (let i = 0; i < 33 && i < sPos.count; i++) {
+    for (let i = 0; i < 37 && i < sPos.count; i++) {
       if (sPos.getY(i) > bestY) {
         bestY = sPos.getY(i);
         bestZ = sPos.getZ(i);
@@ -298,5 +299,59 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
         expect(maxV).toBeGreaterThan(0.015);
       }
     });
+  });
+
+  it('adds physical stitched hem_rim and sleeve cuff lips without invalid coordinates', () => {
+    const { outer, inner } = makeTestMaterials();
+    for (const cut of ALL_CUTS) {
+      const group = buildProceduralJerseyGroup(cut, outer, inner);
+      for (const partName of ['hem_rim', 'cuff_left', 'cuff_right']) {
+        const mesh = group.getObjectByName(partName) as THREE.Mesh;
+        expect(mesh).toBeDefined();
+        const box = new THREE.Box3().setFromObject(mesh);
+        expect(Number.isFinite(box.min.x)).toBe(true);
+        expect(Number.isFinite(box.max.y)).toBe(true);
+      }
+    }
+  });
+
+  it('builds continuous seamless 3D sewn shoulder stripe ribbons with authentic mid-sleeve Adidas length', () => {
+    const stripeMat = new THREE.MeshStandardMaterial({ color: '#111111' });
+
+    const threeGroup = buildShoulderStripeRibbons('set-in', 'three-stripes', stripeMat);
+    expect(threeGroup.children).toHaveLength(6);
+    for (const child of threeGroup.children) {
+      const mesh = child as THREE.Mesh;
+      const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const box = new THREE.Box3().setFromBufferAttribute(pos);
+      const minAbsX = Math.min(Math.abs(box.min.x), Math.abs(box.max.x));
+      const maxAbsX = Math.max(Math.abs(box.min.x), Math.abs(box.max.x));
+      // Starts cleanly at collar and terminates mid-sleeve well before the cuff border
+      expect(minAbsX).toBeLessThan(0.22);
+      expect(maxAbsX).toBeGreaterThan(0.44);
+      expect(maxAbsX).toBeLessThan(0.53);
+
+      // Centerline vertices (2 per cross-section step) must progress smoothly with zero Z-step jump
+      let maxDz = 0;
+      for (let i = 2; i < pos.count; i += 2) {
+        const dz = Math.abs(pos.getZ(i) - pos.getZ(i - 2));
+        if (dz > maxDz) maxDz = dz;
+      }
+      expect(maxDz).toBeLessThan(0.015);
+    }
+
+    const longThreeGroup = buildShoulderStripeRibbons('long-sleeve', 'three-stripes', stripeMat);
+    expect(longThreeGroup.children).toHaveLength(6);
+    const longBox = new THREE.Box3().setFromObject(longThreeGroup.children[0]!);
+    expect(Math.max(Math.abs(longBox.min.x), Math.abs(longBox.max.x))).toBeLessThan(0.56);
+
+    const twoGroup = buildShoulderStripeRibbons('overlap-v', 'two-stripes', stripeMat);
+    expect(twoGroup.children).toHaveLength(4);
+
+    const noneGroup = buildShoulderStripeRibbons('set-in', 'none', stripeMat);
+    expect(noneGroup.children).toHaveLength(0);
+
+    const bandaGroup = buildShoulderStripeRibbons('set-in', 'banda', stripeMat);
+    expect(bandaGroup.children).toHaveLength(0);
   });
 });

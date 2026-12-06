@@ -468,7 +468,7 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
     }
   });
 
-  it('supports all 44 pattern types including the 14 new ones', () => {
+  it('supports all 52 pattern types including the 14 modern and 8 Christmas ones', () => {
     const new14Patterns = [
       'sunset-hoops',
       'halftone-dots',
@@ -486,7 +486,7 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
       'starburst-crest',
     ] as const;
 
-    expect(patternTypeSchema.options).toHaveLength(44);
+    expect(patternTypeSchema.options).toHaveLength(52);
     for (const p of new14Patterns) {
       expect(patternTypeSchema.parse(p)).toBe(p);
     }
@@ -556,18 +556,41 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
     expect(DEFAULT_DESIGN_CONFIG.back.gradientAngle).toBe(90);
   });
 
-  it('includes 16 KIT_PRESETS including milano-marble, tokyo-halftone, art-deco-gold, and nordic-v-yoke', () => {
-    expect(KIT_PRESETS).toHaveLength(16);
+  it('includes 23 KIT_PRESETS including Christmas presets and validates every preset cleanly', () => {
+    expect(KIT_PRESETS).toHaveLength(23);
     for (const id of [
       'milano-marble',
       'tokyo-halftone',
       'art-deco-gold',
       'nordic-v-yoke',
+      'xmas-nordic-red',
+      'xmas-winter-frost',
+      'xmas-alpine-pine',
+      'xmas-bethlehem-gold',
+      'xmas-candy-stripes',
+      'xmas-reindeer-club',
+      'xmas-gift-wrap',
     ]) {
       const preset = KIT_PRESETS.find((p) => p.id === id);
       expect(preset).toBeDefined();
       expect(preset?.config.manufacturerLogoGradientStyle).toBe('bands');
       expect(preset?.config.manufacturerLogoGradientAngle).toBe(0);
+      expect(() =>
+        designConfigSchema.parse({ ...DEFAULT_DESIGN_CONFIG, ...preset?.config })
+      ).not.toThrow();
+    }
+
+    for (const pat of [
+      'xmas-snowflakes',
+      'xmas-nordic-knit',
+      'xmas-pine-trees',
+      'xmas-candy-cane',
+      'xmas-starry-night',
+      'xmas-gift-ribbon',
+      'xmas-reindeer-knit',
+      'xmas-holly-diamonds',
+    ]) {
+      expect(patternTypeSchema.parse(pat)).toBe(pat);
     }
   });
 });

@@ -37,6 +37,7 @@ import { processAssetImage } from '../../engine/backgroundRemoval';
 import {
   ThreeJerseyViewport,
   type CameraViewPreset,
+  type MannequinStyle,
   type ThreeJerseyViewportHandle,
 } from '../../engine/ThreeJerseyViewport';
 import { useAuthStore } from '../../stores/authStore';
@@ -52,7 +53,7 @@ import { GradientStopsEditor } from './GradientStopsEditor';
 import { ManufacturerPanel } from './ManufacturerPanel';
 
 type InspectorTab = 'cut' | 'brand' | 'colors' | 'logos' | 'back';
-type PatternCategory = 'all' | 'classic' | 'geometric' | 'modern';
+type PatternCategory = 'all' | 'classic' | 'geometric' | 'modern' | 'christmas';
 
 const CUT_OPTIONS: Array<{ id: JerseyCut; label: string; desc: string }> = [
   { id: 'set-in', label: 'Rundhals (Set-In)', desc: 'Klassischer Rundkragen & Schulternaht' },
@@ -65,6 +66,7 @@ const CUT_OPTIONS: Array<{ id: JerseyCut; label: string; desc: string }> = [
 
 const PATTERN_CATEGORIES: Array<{ id: PatternCategory; label: string }> = [
   { id: 'all', label: 'Alle' },
+  { id: 'christmas', label: 'Weihnachten' },
   { id: 'classic', label: 'Klassisch' },
   { id: 'geometric', label: 'Geometrisch' },
   { id: 'modern', label: 'Modern' },
@@ -119,6 +121,14 @@ const PATTERN_OPTIONS: Array<{
   { id: 'cyber-circuit', label: 'Schaltkreis', category: 'modern' },
   { id: 'zebra-organic', label: 'Zebra-Wellen', category: 'modern' },
   { id: 'aurora-ribbons', label: 'Aurora-Bänder', category: 'modern' },
+  { id: 'xmas-snowflakes', label: 'Schneeflocken', category: 'christmas' },
+  { id: 'xmas-nordic-knit', label: 'Norweger-Strick', category: 'christmas' },
+  { id: 'xmas-pine-trees', label: 'Tannenwald', category: 'christmas' },
+  { id: 'xmas-candy-cane', label: 'Zuckerstange', category: 'christmas' },
+  { id: 'xmas-starry-night', label: 'Weihnachtssterne', category: 'christmas' },
+  { id: 'xmas-gift-ribbon', label: 'Geschenkband', category: 'christmas' },
+  { id: 'xmas-reindeer-knit', label: 'Rentier-Strick', category: 'christmas' },
+  { id: 'xmas-holly-diamonds', label: 'Stechpalme & Rauten', category: 'christmas' },
 ];
 
 const FONT_OPTIONS: FontFamily[] = [
@@ -186,6 +196,7 @@ export function EditorPage() {
   const [tab, setTab] = useState<InspectorTab>('cut');
   const [patternCategory, setPatternCategory] = useState<PatternCategory>('all');
   const [cameraView, setCameraView] = useState<CameraViewPreset | null>('front');
+  const [mannequinMode, setMannequinMode] = useState<MannequinStyle>('none');
   const [selectedZone, setSelectedZone] = useState<LogoZoneId>('chest_left');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isViewportDragging, setIsViewportDragging] = useState(false);
@@ -650,6 +661,7 @@ export function EditorPage() {
           config={config}
           uvZones={activeTemplate?.uvZones ?? DEFAULT_UV_ZONES}
           meshUrl={activeTemplate?.meshUrl}
+          mannequinMode={mannequinMode}
           onUserOrbitStart={() => setCameraView(null)}
         />
 
@@ -744,8 +756,8 @@ export function EditorPage() {
           </div>
         </div>
 
-        {/* Floating bottom-center: Standardized Camera Angles */}
-        <div className="pointer-events-none absolute bottom-5 left-0 right-0 flex flex-col items-center gap-2">
+        {/* Floating bottom-center: Standardized Camera Angles & Mannequin Toggle */}
+        <div className="pointer-events-none absolute bottom-4 left-2 right-2 flex flex-col items-center gap-2 sm:bottom-5">
           {statusMessage && (
             <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-hairline bg-white px-3.5 py-1 text-[11px] font-medium text-ink shadow-sm">
               <Check className="h-3 w-3 text-bee" />
@@ -753,27 +765,86 @@ export function EditorPage() {
             </div>
           )}
 
-          <div className="pointer-events-auto inline-flex items-center rounded-full border border-hairline bg-white/95 p-1 backdrop-blur-sm">
-            {(
-              [
-                { id: 'front', label: 'Vorne' },
-                { id: 'three-quarter', label: '3/4' },
-                { id: 'back', label: 'Hinten' },
-              ] as const
-            ).map((v) => (
+          <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5">
+            <div className="inline-flex items-center rounded-full border border-hairline bg-white/95 p-1 backdrop-blur-sm">
+              {(
+                [
+                  { id: 'front', label: 'Vorne' },
+                  { id: 'three-quarter', label: '3/4' },
+                  { id: 'back', label: 'Hinten' },
+                ] as const
+              ).map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => handleCameraPreset(v.id)}
+                  className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors sm:px-3.5 ${
+                    cameraView === v.id
+                      ? 'bg-ink text-white'
+                      : 'text-zinc-500 hover:text-ink'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              className="inline-flex items-center rounded-full border border-hairline bg-white/95 p-1 backdrop-blur-sm"
+              role="group"
+              aria-label="Darstellung"
+            >
               <button
-                key={v.id}
                 type="button"
-                onClick={() => handleCameraPreset(v.id)}
-                className={`rounded-full px-3.5 py-1 text-[11px] font-medium transition-colors ${
-                  cameraView === v.id
+                onClick={() => setMannequinMode('none')}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  mannequinMode === 'none'
                     ? 'bg-ink text-white'
                     : 'text-zinc-500 hover:text-ink'
                 }`}
               >
-                {v.label}
+                Solo
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setMannequinMode((prev) => (prev === 'none' ? 'dark' : prev))
+                }
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  mannequinMode !== 'none'
+                    ? 'bg-ink text-white'
+                    : 'text-zinc-500 hover:text-ink'
+                }`}
+              >
+                Mannequin
+              </button>
+              {mannequinMode !== 'none' && (
+                <div className="ml-1 flex items-center gap-1 border-l border-hairline pl-1.5 pr-1">
+                  <button
+                    type="button"
+                    onClick={() => setMannequinMode('dark')}
+                    title="Mannequin Dunkel"
+                    aria-label="Mannequin Dunkel"
+                    className={`h-4 w-4 rounded-full border bg-[#1D1F26] transition-transform ${
+                      mannequinMode === 'dark'
+                        ? 'scale-110 border-ink ring-1 ring-ink/30'
+                        : 'border-zinc-300 opacity-70 hover:opacity-100'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMannequinMode('light')}
+                    title="Mannequin Hell"
+                    aria-label="Mannequin Hell"
+                    className={`h-4 w-4 rounded-full border bg-[#E4E5EA] transition-transform ${
+                      mannequinMode === 'light'
+                        ? 'scale-110 border-ink ring-1 ring-ink/30'
+                        : 'border-zinc-300 opacity-70 hover:opacity-100'
+                    }`}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </section>

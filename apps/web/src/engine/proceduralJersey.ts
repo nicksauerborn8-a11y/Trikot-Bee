@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { JerseyCut } from '@trikot-bee/shared';
+import type { JerseyCut, ShoulderTrim } from '@trikot-bee/shared';
 
 /**
  * Mandatory GPU resource cleanup on 3D scene unmount or template swap.
@@ -85,28 +85,42 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
     const u = t / shoulderSplit;
     const y = yMin + u * (chestLineY - yMin);
 
-    const rx = 0.382 - 0.026 * Math.sin(u * Math.PI * 0.85) + u * 0.016;
-    const rz = 0.195 + 0.032 * Math.sin(u * Math.PI);
+    // Athletic V-taper: subtle hip flare at hem -> contoured athletic waist -> broad upper chest/lats
+    const rx =
+      0.368 -
+      0.032 * Math.sin(u * Math.PI * 0.92) +
+      Math.pow(u, 1.3) * 0.026;
+    const rz = 0.188 + 0.032 * Math.sin(u * Math.PI * 0.95);
 
-    const x = xSign * Math.pow(Math.abs(cosT), 0.9) * rx;
-    const chestBulge = sinT > 0 ? Math.pow(sinT, 2) * Math.sin(u * Math.PI) * 0.028 : 0;
-    const backHollow = sinT < 0 ? Math.pow(-sinT, 2) * Math.sin(u * Math.PI) * 0.008 : 0;
-    const drape = Math.sin(theta * 6 + u * 2.5) * (1 - u) * 0.005;
-    const z = zSign * Math.pow(Math.abs(sinT), 0.92) * rz + chestBulge - backHollow + drape;
+    const x = xSign * Math.pow(Math.abs(cosT), 0.88) * rx;
+    // Bilateral pectoral fullness on upper front + subtle sternum hollow + scapulae/spine relief on back
+    const pecEnvelope = sinT > 0 ? Math.pow(sinT, 1.7) * Math.sin(Math.pow(u, 0.85) * Math.PI) : 0;
+    const sternumChannel = 1 - 0.12 * Math.cos(2 * (theta - Math.PI / 2));
+    const chestBulge = pecEnvelope * 0.032 * sternumChannel;
+    const backRelief =
+      sinT < 0
+        ? Math.pow(-sinT, 1.8) * Math.sin(u * Math.PI) * (0.012 - 0.008 * Math.pow(-sinT, 4))
+        : 0;
+    // Natural cloth drape creases hanging softly down from chest & underarm toward hem
+    const drape =
+      Math.sin(theta * 7 + u * 2.8) * (1 - u) * 0.006 +
+      Math.cos(theta * 3 - u * 4.0) * (1 - u * 0.7) * 0.003;
+    const z = zSign * Math.pow(Math.abs(sinT), 0.9) * rz + chestBulge - backRelief + drape;
 
     return new THREE.Vector3(x, y, z);
   }
 
   const k = (t - shoulderSplit) / (1 - shoulderSplit);
-  // Broad shoulder profile: Y rises quickly along the armhole while X tapers smoothly toward the neck
-  const yEase = Math.pow(k, 0.62);
-  const xEase = Math.pow(k, 1.9);
+  // Natural tailored trapezius slope from broad upper shoulder smoothly into neck rim
+  const smoothK = k * k * (3 - 2 * k);
+  const yEase = THREE.MathUtils.lerp(smoothK, Math.pow(k, 0.68), 0.65);
+  const xEase = Math.pow(k, 1.72);
 
   const chestRing = sampleTorsoPoint(shoulderSplit, theta, cut);
   const neckPoint = getNeckRimPoint(theta, cut);
 
   const x = THREE.MathUtils.lerp(chestRing.x, neckPoint.x, xEase);
-  const z = THREE.MathUtils.lerp(chestRing.z, neckPoint.z, k * k * (3 - 2 * k));
+  const z = THREE.MathUtils.lerp(chestRing.z, neckPoint.z, smoothK);
   const y = THREE.MathUtils.lerp(chestRing.y, neckPoint.y, yEase);
 
   return new THREE.Vector3(x, y, z);
@@ -117,7 +131,7 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
  * - Front panel: u in [0.02, 0.48], v in [0.08, 0.70]
  * - Back panel:  u in [0.52, 0.98], v in [0.08, 0.70]
  */
-function buildTorsoGeometry(cut: JerseyCut, radialSegs = 64, heightSegs = 42): THREE.BufferGeometry {
+function buildTorsoGeometry(cut: JerseyCut, radialSegs = 72, heightSegs = 48): THREE.BufferGeometry {
   const halfSegs = Math.floor(radialSegs / 2);
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -168,6 +182,48 @@ function buildTorsoGeometry(cut: JerseyCut, radialSegs = 64, heightSegs = 42): T
   return addUv2(geo);
 }
 
+export function sampleSleevePoint(
+  side: 'left' | 'right',
+  cut: JerseyCut,
+  t: number,
+  theta: number
+): THREE.Vector3 {
+  const isLong = cut === 'long-sleeve';
+  const length = isLong ? 0.85 : 0.40;
+  const dir = side === 'right' ? 1 : -1;
+  const shoulderX = dir * 0.270;
+  const shoulderY = 0.376;
+
+  const angleDown = isLong
+    ? THREE.MathUtils.lerp(0.60, 1.10, Math.pow(t, 0.78))
+    : THREE.MathUtils.lerp(0.60, 0.84, t);
+
+  let rootEase = 1;
+  let deltoidZ = 0;
+  if (t < 0.24) {
+    const k = t / 0.24;
+    const smooth = k * k * (3 - 2 * k);
+    rootEase = THREE.MathUtils.lerp(0.92, 1, smooth);
+    deltoidZ = Math.sin(k * Math.PI) * 0.006;
+  }
+  const radiusY = THREE.MathUtils.lerp(0.115, isLong ? 0.078 : 0.104, Math.pow(t, 0.85)) * rootEase;
+  const radiusZ =
+    THREE.MathUtils.lerp(0.111, isLong ? 0.076 : 0.101, Math.pow(t, 0.85)) * rootEase + deltoidZ;
+
+  const bend = isLong ? Math.sin(t * Math.PI) * 0.028 : Math.sin(t * Math.PI) * 0.004;
+  const cx = shoulderX + dir * Math.cos(angleDown) * (t * length);
+  const cy = shoulderY - Math.sin(angleDown) * (t * length);
+  const cz = THREE.MathUtils.lerp(0.008, 0.005, t) + bend;
+
+  const perp1X = dir * Math.sin(angleDown);
+  const perp1Y = Math.cos(angleDown);
+  const underFold = Math.max(0, Math.cos(theta)) * Math.sin(t * Math.PI) * 0.003;
+  const localU = -Math.cos(theta) * (radiusY - underFold);
+  const localV = Math.sin(theta) * radiusZ;
+
+  return new THREE.Vector3(cx + perp1X * localU, cy + perp1Y * localU, cz + localV);
+}
+
 /**
  * Builds a contoured sleeve whose armhole root sits cleanly inside the broad torso shoulder
  * so there is zero V-notch or gap from any viewing angle:
@@ -177,59 +233,24 @@ function buildTorsoGeometry(cut: JerseyCut, radialSegs = 64, heightSegs = 42): T
 function buildSleeveGeometry(
   side: 'left' | 'right',
   cut: JerseyCut,
-  radialSegs = 32,
+  radialSegs = 36,
   lengthSegs?: number
 ): THREE.BufferGeometry {
   const isLong = cut === 'long-sleeve';
-  const segsL = lengthSegs ?? (isLong ? 22 : 14);
-  const length = isLong ? 0.85 : 0.39;
+  const segsL = lengthSegs ?? (isLong ? 24 : 16);
 
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-
   const dir = side === 'right' ? 1 : -1;
-  // Root center tucked neatly inside the broad torso shoulder so stripes flow seamlessly
-  const shoulderX = dir * 0.272;
-  const shoulderY = 0.382;
 
   for (let il = 0; il <= segsL; il++) {
     const t = il / segsL;
-    const angleDown = isLong
-      ? THREE.MathUtils.lerp(0.58, 1.08, Math.pow(t, 0.8))
-      : THREE.MathUtils.lerp(0.56, 0.8, t);
-
-    let rootEase = 1;
-    let deltoidZ = 0;
-    if (t < 0.22) {
-      const k = t / 0.22;
-      const smooth = k * k * (3 - 2 * k);
-      rootEase = THREE.MathUtils.lerp(0.93, 1, smooth);
-      deltoidZ = Math.sin(k * Math.PI) * 0.006;
-    }
-    const radiusY = THREE.MathUtils.lerp(0.116, isLong ? 0.08 : 0.106, Math.pow(t, 0.85)) * rootEase;
-    const radiusZ =
-      THREE.MathUtils.lerp(0.112, isLong ? 0.078 : 0.104, Math.pow(t, 0.85)) * rootEase + deltoidZ;
-
-    const bend = isLong ? Math.sin(t * Math.PI) * 0.03 : Math.sin(t * Math.PI) * 0.004;
-    const cx = shoulderX + dir * Math.cos(angleDown) * (t * length);
-    const cy = shoulderY - Math.sin(angleDown) * (t * length);
-    const cz = THREE.MathUtils.lerp(0.007, 0.005, t) + bend;
-
-    const perp1X = dir * Math.sin(angleDown);
-    const perp1Y = Math.cos(angleDown);
-
     for (let ir = 0; ir <= radialSegs; ir++) {
       const s = ir / radialSegs;
       const theta = s * Math.PI * 2;
-      const localU = -Math.cos(theta) * radiusY;
-      const localV = Math.sin(theta) * radiusZ;
-
-      const x = cx + perp1X * localU;
-      const y = cy + perp1Y * localU;
-      const z = cz + localV;
-
-      positions.push(x, y, z);
+      const p = sampleSleevePoint(side, cut, t, theta);
+      positions.push(p.x, p.y, p.z);
 
       const uBase = side === 'left' ? 0.02 : 0.52;
       const uCoord = uBase + s * 0.46;
@@ -361,6 +382,159 @@ function buildInnerLiningGeometry(cut: JerseyCut): THREE.BufferGeometry {
 }
 
 /**
+ * Builds physical stitched fabric edge lips for torso hem and sleeve cuffs.
+ */
+function buildClosedLoopLip(
+  samplePoint: (s: number) => THREE.Vector3,
+  uvV: number,
+  tubeRadius = 0.0055,
+  segs = 56
+): THREE.BufferGeometry {
+  const ringPoints = Array.from({ length: segs }, (_, i) => samplePoint(i / segs));
+  const curve = new THREE.CatmullRomCurve3(ringPoints, true);
+  const center = new THREE.Vector3();
+  ringPoints.forEach((p) => center.add(p));
+  center.divideScalar(ringPoints.length);
+
+  const tubeSegs = 8;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segs; i++) {
+    const s = i / segs;
+    const p = curve.getPointAt(s % 1);
+    const tangent = curve.getTangentAt(s % 1);
+    const radial = p.clone().sub(center);
+    radial.sub(tangent.clone().multiplyScalar(radial.dot(tangent))).normalize();
+    const bi = new THREE.Vector3().crossVectors(tangent, radial).normalize();
+
+    for (let j = 0; j <= tubeSegs; j++) {
+      const tv = j / tubeSegs;
+      const phi = tv * Math.PI * 2;
+      const cosP = Math.cos(phi);
+      const sinP = Math.sin(phi);
+      positions.push(
+        p.x + (radial.x * cosP + bi.x * sinP) * tubeRadius,
+        p.y + (radial.y * cosP + bi.y * sinP) * tubeRadius,
+        p.z + (radial.z * cosP + bi.z * sinP) * tubeRadius
+      );
+      uvs.push(0.25 + (s % 1) * 0.2, uvV);
+    }
+  }
+
+  for (let i = 0; i < segs; i++) {
+    for (let j = 0; j < tubeSegs; j++) {
+      const a = i * (tubeSegs + 1) + j;
+      const b = a + 1;
+      const c = a + (tubeSegs + 1);
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return addUv2(geo);
+}
+
+/**
+ * Builds continuous, 100% seamless 3D sewn fabric shoulder stripes running from neck collar
+ * across the deltoid shoulder down onto the sleeve cuff with zero UV step or Z-jump.
+ */
+export function buildShoulderStripeRibbons(
+  cut: JerseyCut,
+  trim: ShoulderTrim,
+  material: THREE.MeshStandardMaterial
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `shoulder-stripes-${trim}`;
+  if (trim !== 'three-stripes' && trim !== 'two-stripes') {
+    return group;
+  }
+
+  const offsets = trim === 'three-stripes' ? [-0.025, 0, 0.025] : [-0.016, 0.016];
+  const halfW = trim === 'three-stripes' ? 0.0072 : 0.0092;
+
+  for (const side of ['left', 'right'] as const) {
+    const dir = side === 'right' ? 1 : -1;
+    const torsoTheta = side === 'right' ? 0 : Math.PI;
+
+    // Modern Adidas three-stripes stop mid-sleeve (~50% down short sleeve, upper arm on long-sleeve);
+    // two-stripes continue to cuff border
+    const tEnd = trim === 'three-stripes' ? (cut === 'long-sleeve' ? 0.24 : 0.48) : 0.833;
+
+    // Continuous ridge spline: collar edge -> upper shoulder -> armhole transition -> outer sleeve ridge
+    const ridgeControls: THREE.Vector3[] = [
+      sampleTorsoPoint(0.992, torsoTheta, cut),
+      sampleTorsoPoint(0.92, torsoTheta, cut),
+      sampleTorsoPoint(0.84, torsoTheta, cut),
+      sampleSleevePoint(side, cut, 0.08, Math.PI),
+      sampleSleevePoint(side, cut, tEnd * 0.45, Math.PI),
+      sampleSleevePoint(side, cut, tEnd * 0.74, Math.PI),
+      sampleSleevePoint(side, cut, tEnd, Math.PI),
+    ];
+
+    const ridgeCurve = new THREE.CatmullRomCurve3(ridgeControls);
+    const steps = 42;
+
+    for (const zCenter of offsets) {
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const p = ridgeCurve.getPoint(u);
+        const tangent = ridgeCurve.getTangent(u);
+        // Outward-upward normal in XY perpendicular to ridge tangent
+        const lenXY = Math.hypot(tangent.x, tangent.y) || 1;
+        const nx = (-dir * tangent.y) / lenXY;
+        const ny = (dir * tangent.x) / lenXY;
+
+        // Subtle Z curvature drop-off so outer stripes hug curved shoulder/sleeve smoothly
+        const surfRadius = THREE.MathUtils.lerp(0.165, 0.106, u);
+        const dropZ = (zCenter * zCenter) / (2 * surfRadius);
+        const lift = 0.0038 - dropZ * 0.45;
+
+        const cx = p.x + nx * lift;
+        const cy = p.y + ny * lift;
+        const cz = p.z + zCenter;
+
+        // Keep winding order consistent on both sides so FrontSide faces strictly outward
+        const zA = dir === 1 ? cz - halfW : cz + halfW;
+        const zB = dir === 1 ? cz + halfW : cz - halfW;
+        positions.push(cx, cy, zA, cx, cy, zB);
+        uvs.push(u, 0, u, 1);
+      }
+
+      for (let i = 0; i < steps; i++) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        indices.push(a, c, b, b, c, d);
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const ribbon = new THREE.Mesh(addUv2(geo), material);
+      ribbon.castShadow = true;
+      ribbon.receiveShadow = true;
+      group.add(ribbon);
+    }
+  }
+
+  return group;
+}
+
+/**
  * Builds the complete procedural jersey group for a selected cut.
  */
 export function buildProceduralJerseyGroup(
@@ -391,7 +565,26 @@ export function buildProceduralJerseyGroup(
   collarMesh.castShadow = true;
   collarMesh.receiveShadow = true;
 
-  group.add(torsoMesh, leftSleeve, rightSleeve, collarMesh);
+  const hemRim = new THREE.Mesh(
+    buildClosedLoopLip((s) => sampleTorsoPoint(0, s * Math.PI * 2, cut), 0.692, 0.0055, 64),
+    material
+  );
+  hemRim.name = 'hem_rim';
+  hemRim.castShadow = true;
+
+  const leftCuff = new THREE.Mesh(
+    buildClosedLoopLip((s) => sampleSleevePoint('left', cut, 1, s * Math.PI * 2), 0.985, 0.0055, 32),
+    material
+  );
+  leftCuff.name = 'cuff_left';
+
+  const rightCuff = new THREE.Mesh(
+    buildClosedLoopLip((s) => sampleSleevePoint('right', cut, 1, s * Math.PI * 2), 0.985, 0.0055, 32),
+    material
+  );
+  rightCuff.name = 'cuff_right';
+
+  group.add(torsoMesh, leftSleeve, rightSleeve, collarMesh, hemRim, leftCuff, rightCuff);
 
   if (innerMaterial) {
     const liningMesh = new THREE.Mesh(buildInnerLiningGeometry(cut), innerMaterial);

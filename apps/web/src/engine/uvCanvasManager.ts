@@ -1175,6 +1175,439 @@ export class UvCanvasManager {
           opacity: patternOpacity * 0.85,
         })
       );
+    } else if (
+      pattern === 'xmas-snowflakes' ||
+      pattern === 'xmas-nordic-knit' ||
+      pattern === 'xmas-pine-trees' ||
+      pattern === 'xmas-candy-cane' ||
+      pattern === 'xmas-starry-night' ||
+      pattern === 'xmas-gift-ribbon' ||
+      pattern === 'xmas-reindeer-knit' ||
+      pattern === 'xmas-holly-diamonds'
+    ) {
+      const addStar = (
+        cx: number,
+        cy: number,
+        outerR: number,
+        innerR: number,
+        points: number,
+        fill: string,
+        opacity: number
+      ) => {
+        const pts: Array<{ x: number; y: number }> = [];
+        for (let i = 0; i < points * 2; i++) {
+          const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
+          const r = i % 2 === 0 ? outerR : innerR;
+          pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+        }
+        objects.push(new fabric.Polygon(pts, { fill, opacity }));
+      };
+
+      const addSnowflake = (cx: number, cy: number, r: number, color: string, opacity: number) => {
+        const strokeWidth = Math.max(2, r * 0.1);
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          const cos = Math.cos(a);
+          const sin = Math.sin(a);
+          const px = -sin;
+          const py = cos;
+          if (k < 3) {
+            objects.push(
+              new fabric.Line([cx - cos * r, cy - sin * r, cx + cos * r, cy + sin * r], {
+                stroke: color,
+                strokeWidth,
+                strokeLineCap: 'round',
+                opacity,
+              })
+            );
+          }
+          const bDist = r * 0.56;
+          const bLen = r * 0.28;
+          objects.push(
+            new fabric.Polyline(
+              [
+                { x: cx + cos * (bDist - bLen * 0.5) + px * bLen * 0.6, y: cy + sin * (bDist - bLen * 0.5) + py * bLen * 0.6 },
+                { x: cx + cos * (bDist + bLen * 0.35), y: cy + sin * (bDist + bLen * 0.35) },
+                { x: cx + cos * (bDist - bLen * 0.5) - px * bLen * 0.6, y: cy + sin * (bDist - bLen * 0.5) - py * bLen * 0.6 },
+              ],
+              {
+                fill: 'transparent',
+                stroke: color,
+                strokeWidth: Math.max(1.5, strokeWidth * 0.8),
+                strokeLineCap: 'round',
+                opacity,
+              }
+            )
+          );
+        }
+      };
+
+      const addStitchZigzag = (
+        yTop: number,
+        amp: number,
+        stepX: number,
+        stroke: string,
+        strokeWidth: number,
+        opacity: number
+      ) => {
+        const pts: Array<{ x: number; y: number }> = [];
+        const steps = Math.ceil(panelW / stepX) + 1;
+        for (let i = 0; i <= steps; i++) {
+          pts.push({
+            x: panelX + i * stepX,
+            y: yTop + (i % 2 === 0 ? 0 : amp),
+          });
+        }
+        objects.push(
+          new fabric.Polyline(pts, {
+            fill: 'transparent',
+            stroke,
+            strokeWidth,
+            opacity,
+          })
+        );
+      };
+
+      if (pattern === 'xmas-snowflakes') {
+        const step = Math.max(84, 128 * patternScale);
+        const rows = Math.ceil(panelH / step) + 1;
+        const cols = Math.ceil(panelW / step) + 1;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cx = panelX + (c + (r % 2 === 1 ? 0.5 : 0)) * step;
+            const cy = panelY + (r + 0.45) * step;
+            const big = (r + c) % 2 === 0;
+            addSnowflake(
+              cx,
+              cy,
+              step * (big ? 0.28 : 0.2),
+              big ? accentColor : secondaryAccentColor,
+              patternOpacity * (big ? 0.88 : 0.68)
+            );
+            objects.push(
+              new fabric.Circle({
+                left: cx + step * 0.42 - 4,
+                top: cy + step * 0.38 - 4,
+                radius: 4,
+                fill: secondaryAccentColor,
+                opacity: patternOpacity * 0.55,
+              })
+            );
+          }
+        }
+      } else if (pattern === 'xmas-nordic-knit' || pattern === 'xmas-reindeer-knit') {
+        const bandY = panelY + panelH * 0.21;
+        const bandH = panelH * 0.36 * Math.min(1.3, Math.max(0.75, patternScale));
+        const unit = Math.max(36, 48 * patternScale);
+
+        // Top & bottom knitted framing bars + dotted stitch stripes
+        for (const edgeY of [bandY, bandY + bandH]) {
+          objects.push(
+            new fabric.Rect({
+              left: panelX,
+              top: edgeY - 6,
+              width: panelW,
+              height: 10,
+              fill: secondaryAccentColor,
+              opacity: patternOpacity * 0.9,
+            })
+          );
+          const stitches = Math.ceil(panelW / 24);
+          for (let s = 0; s < stitches; s++) {
+            objects.push(
+              new fabric.Rect({
+                left: panelX + s * 24 + 4,
+                top: edgeY + (edgeY === bandY ? 10 : -22),
+                width: 12,
+                height: 8,
+                fill: accentColor,
+                opacity: patternOpacity * 0.85,
+              })
+            );
+          }
+        }
+
+        // Upper & lower zigzag chevron stitch rows
+        addStitchZigzag(bandY + bandH * 0.14, 24, unit * 0.7, accentColor, 9, patternOpacity * 0.88);
+        addStitchZigzag(bandY + bandH * 0.78, 24, unit * 0.7, accentColor, 9, patternOpacity * 0.88);
+
+        // Central motif row: Nordic knit snowflakes or geometric stag/reindeer diamonds
+        const midY = bandY + bandH * 0.5;
+        const count = Math.max(3, Math.round(panelW / (unit * 2.1)));
+        const spacing = panelW / count;
+        for (let i = 0; i < count; i++) {
+          const cx = panelX + (i + 0.5) * spacing;
+          if (pattern === 'xmas-nordic-knit') {
+            addSnowflake(cx, midY, spacing * 0.28, accentColor, patternOpacity * 0.92);
+            addStar(
+              cx + spacing * 0.5,
+              midY,
+              spacing * 0.14,
+              spacing * 0.06,
+              4,
+              secondaryAccentColor,
+              patternOpacity * 0.88
+            );
+          } else {
+            // Stylized geometric knit reindeer inside faceted diamond frame
+            const r = spacing * 0.3;
+            objects.push(
+              new fabric.Polygon(
+                [
+                  { x: cx - r * 0.42, y: midY + r * 0.55 },
+                  { x: cx - r * 0.42, y: midY + r * 0.05 },
+                  { x: cx + r * 0.25, y: midY + r * 0.05 },
+                  { x: cx + r * 0.25, y: midY - r * 0.3 },
+                  { x: cx + r * 0.55, y: midY - r * 0.35 },
+                  { x: cx + r * 0.48, y: midY - r * 0.18 },
+                  { x: cx + r * 0.36, y: midY + r * 0.12 },
+                  { x: cx + r * 0.36, y: midY + r * 0.55 },
+                  { x: cx + r * 0.2, y: midY + r * 0.55 },
+                  { x: cx + r * 0.2, y: midY + r * 0.24 },
+                  { x: cx - r * 0.24, y: midY + r * 0.24 },
+                  { x: cx - r * 0.24, y: midY + r * 0.55 },
+                ],
+                { fill: accentColor, opacity: patternOpacity * 0.92 }
+              ),
+              new fabric.Polyline(
+                [
+                  { x: cx + r * 0.15, y: midY - r * 0.65 },
+                  { x: cx + r * 0.28, y: midY - r * 0.32 },
+                  { x: cx + r * 0.48, y: midY - r * 0.68 },
+                ],
+                {
+                  fill: 'transparent',
+                  stroke: secondaryAccentColor,
+                  strokeWidth: 7,
+                  opacity: patternOpacity * 0.92,
+                }
+              )
+            );
+            addStar(
+              cx + spacing * 0.5,
+              midY,
+              spacing * 0.15,
+              spacing * 0.06,
+              8,
+              secondaryAccentColor,
+              patternOpacity * 0.85
+            );
+          }
+        }
+      } else if (pattern === 'xmas-pine-trees') {
+        // Silhouetted winter pine trees rising along the hem + starry sky sparks above
+        const treeW = Math.max(85, 130 * patternScale);
+        const count = Math.ceil(panelW / (treeW * 0.72)) + 1;
+        const horizonY = panelY + panelH * 0.94;
+        for (let i = 0; i < count; i++) {
+          const cx = panelX + i * (treeW * 0.72);
+          const h = panelH * (i % 2 === 0 ? 0.42 : 0.32);
+          const w = treeW * (i % 2 === 0 ? 1 : 0.82);
+          const baseY = horizonY;
+          objects.push(
+            new fabric.Polygon(
+              [
+                { x: cx, y: baseY - h },
+                { x: cx + w * 0.24, y: baseY - h * 0.62 },
+                { x: cx + w * 0.12, y: baseY - h * 0.62 },
+                { x: cx + w * 0.38, y: baseY - h * 0.32 },
+                { x: cx + w * 0.2, y: baseY - h * 0.32 },
+                { x: cx + w * 0.5, y: baseY },
+                { x: cx - w * 0.5, y: baseY },
+                { x: cx - w * 0.2, y: baseY - h * 0.32 },
+                { x: cx - w * 0.38, y: baseY - h * 0.32 },
+                { x: cx - w * 0.12, y: baseY - h * 0.62 },
+                { x: cx - w * 0.24, y: baseY - h * 0.62 },
+              ],
+              {
+                fill: i % 2 === 0 ? accentColor : secondaryAccentColor,
+                opacity: patternOpacity * (i % 2 === 0 ? 0.88 : 0.58),
+              }
+            )
+          );
+          if (i % 3 === 1) {
+            addStar(
+              cx,
+              baseY - h - 22,
+              14,
+              5,
+              4,
+              secondaryAccentColor,
+              patternOpacity * 0.85
+            );
+          }
+        }
+        // Soft snowdrift ridge along the lower hem
+        objects.push(
+          new fabric.Rect({
+            left: panelX,
+            top: horizonY - 12,
+            width: panelW,
+            height: panelH * 0.09,
+            fill: secondaryAccentColor,
+            opacity: patternOpacity * 0.25,
+          })
+        );
+      } else if (pattern === 'xmas-candy-cane') {
+        const pitch = Math.max(76, 118 * patternScale);
+        const stripeW = pitch * 0.36;
+        const trimW = Math.max(5, pitch * 0.06);
+        for (let x = panelX - panelH; x < panelX + panelW + panelH; x += pitch) {
+          objects.push(
+            new fabric.Polygon(
+              [
+                { x, y: panelY },
+                { x: x + stripeW, y: panelY },
+                { x: x + stripeW + panelH * 0.72, y: panelY + panelH },
+                { x: x + panelH * 0.72, y: panelY + panelH },
+              ],
+              { fill: accentColor, opacity: patternOpacity * 0.92 }
+            ),
+            new fabric.Polygon(
+              [
+                { x: x + stripeW + 8, y: panelY },
+                { x: x + stripeW + 8 + trimW, y: panelY },
+                { x: x + stripeW + 8 + trimW + panelH * 0.72, y: panelY + panelH },
+                { x: x + stripeW + 8 + panelH * 0.72, y: panelY + panelH },
+              ],
+              { fill: secondaryAccentColor, opacity: patternOpacity * 0.85 }
+            )
+          );
+        }
+      } else if (pattern === 'xmas-starry-night') {
+        const step = Math.max(92, 142 * patternScale);
+        const rows = Math.ceil(panelH / step) + 1;
+        const cols = Math.ceil(panelW / step) + 1;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const hash = (r * 19 + c * 31) % 5;
+            const cx = panelX + (c + (r % 2 === 1 ? 0.45 : 0.1)) * step;
+            const cy = panelY + (r + 0.35) * step;
+            if (hash === 0) {
+              addStar(cx, cy, step * 0.3, step * 0.08, 8, accentColor, patternOpacity * 0.92);
+            } else if (hash <= 2) {
+              addStar(
+                cx,
+                cy,
+                step * 0.18,
+                step * 0.05,
+                4,
+                secondaryAccentColor,
+                patternOpacity * 0.78
+              );
+            } else {
+              objects.push(
+                new fabric.Circle({
+                  left: cx - 5,
+                  top: cy - 5,
+                  radius: 5,
+                  fill: secondaryAccentColor,
+                  opacity: patternOpacity * 0.65,
+                })
+              );
+            }
+          }
+        }
+      } else if (pattern === 'xmas-gift-ribbon') {
+        const midX = panelX + panelW * 0.5;
+        const bandY = panelY + panelH * 0.3;
+        const w = Math.max(54, 88 * patternScale);
+        const edge = Math.max(6, w * 0.11);
+        // Vertical + horizontal festive ribbon cross with metallic trim borders
+        objects.push(
+          new fabric.Rect({
+            left: midX - w * 0.5 - edge,
+            top: panelY,
+            width: w + edge * 2,
+            height: panelH,
+            fill: secondaryAccentColor,
+            opacity: patternOpacity * 0.92,
+          }),
+          new fabric.Rect({
+            left: panelX,
+            top: bandY - w * 0.5 - edge,
+            width: panelW,
+            height: w + edge * 2,
+            fill: secondaryAccentColor,
+            opacity: patternOpacity * 0.92,
+          }),
+          new fabric.Rect({
+            left: midX - w * 0.5,
+            top: panelY,
+            width: w,
+            height: panelH,
+            fill: accentColor,
+            opacity: patternOpacity,
+          }),
+          new fabric.Rect({
+            left: panelX,
+            top: bandY - w * 0.5,
+            width: panelW,
+            height: w,
+            fill: accentColor,
+            opacity: patternOpacity,
+          })
+        );
+        // Faceted gift-bow loops right on chest cross
+        for (const dir of [-1, 1] as const) {
+          objects.push(
+            new fabric.Polygon(
+              [
+                { x: midX, y: bandY },
+                { x: midX + dir * w * 1.15, y: bandY - w * 0.62 },
+                { x: midX + dir * w * 1.25, y: bandY + w * 0.15 },
+              ],
+              {
+                fill: secondaryAccentColor,
+                stroke: accentColor,
+                strokeWidth: 4,
+                opacity: patternOpacity,
+              }
+            )
+          );
+        }
+      } else if (pattern === 'xmas-holly-diamonds') {
+        const step = Math.max(78, 114 * patternScale);
+        const rows = Math.ceil(panelH / step) + 2;
+        const cols = Math.ceil(panelW / step) + 2;
+        for (let i = -rows; i < cols + rows; i++) {
+          const xStart = panelX + i * step;
+          objects.push(
+            new fabric.Line([xStart, panelY, xStart + panelH, panelY + panelH], {
+              stroke: accentColor,
+              strokeWidth: 5,
+              opacity: patternOpacity * 0.72,
+            }),
+            new fabric.Line([xStart, panelY + panelH, xStart + panelH, panelY], {
+              stroke: accentColor,
+              strokeWidth: 5,
+              opacity: patternOpacity * 0.72,
+            })
+          );
+        }
+        // Three-berry festive holly clusters at grid intersections
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cx = panelX + (c + (r % 2 === 1 ? 0.5 : 0)) * step;
+            const cy = panelY + r * (step * 0.5);
+            for (const [dx, dy] of [
+              [-7, 4],
+              [7, 4],
+              [0, -7],
+            ] as const) {
+              objects.push(
+                new fabric.Circle({
+                  left: cx + dx - 5,
+                  top: cy + dy - 5,
+                  radius: 5,
+                  fill: secondaryAccentColor,
+                  opacity: patternOpacity * 0.92,
+                })
+              );
+            }
+          }
+        }
+      }
     }
 
     for (const obj of objects) {
@@ -1255,8 +1688,11 @@ export class UvCanvasManager {
   }
 
   private drawShoulderAndSleeveTrims(config: DesignConfig): void {
-    const { shoulderTrim, trimColor, secondaryAccentColor } = config;
-    if (shoulderTrim === 'none') return;
+    const { shoulderTrim, trimColor } = config;
+    // 'three-stripes' and 'two-stripes' are rendered as continuous 3D sewn fabric ribbons in ThreeJerseyViewport
+    if (shoulderTrim === 'none' || shoulderTrim === 'three-stripes' || shoulderTrim === 'two-stripes') {
+      return;
+    }
 
     // 1. Sleeve top-outer ridges sit at u=0.25 (left) and u=0.75 (right) for v in [0.71, 0.925]
     const sleeveCenters = [TEXTURE_SIZE * 0.25, TEXTURE_SIZE * 0.75];
@@ -1285,95 +1721,7 @@ export class UvCanvasManager {
       );
     };
 
-    const addTaperedEdgeBand = (
-      edgeX: number,
-      dir: number,
-      offTop: number,
-      wTop: number,
-      offBot: number,
-      wBot: number
-    ) => {
-      const x1T = dir > 0 ? edgeX + offTop : edgeX - offTop - wTop;
-      const x2T = dir > 0 ? edgeX + offTop + wTop : edgeX - offTop;
-      const x1B = dir > 0 ? edgeX + offBot : edgeX - offBot - wBot;
-      const x2B = dir > 0 ? edgeX + offBot + wBot : edgeX - offBot;
-      this.fabricCanvas.add(
-        new fabric.Polygon(
-          [
-            { x: x1T, y: shoulderTop },
-            { x: x2T, y: shoulderTop },
-            { x: x2B, y: shoulderBot },
-            { x: x1B, y: shoulderBot },
-          ],
-          { fill: trimColor }
-        )
-      );
-    };
-
-    const drawSleeveParallelStripes = (cx: number, count: number, stripeW: number, gap: number) => {
-      const totalW = count * stripeW + (count - 1) * gap;
-      const startX = cx - totalW / 2;
-      for (let i = 0; i < count; i++) {
-        this.fabricCanvas.add(
-          new fabric.Rect({
-            left: startX + i * (stripeW + gap),
-            top: sleeveTop,
-            width: stripeW,
-            height: sleeveLen,
-            fill: trimColor,
-          })
-        );
-      }
-    };
-
-    if (shoulderTrim === 'three-stripes') {
-      for (const cx of sleeveCenters) drawSleeveParallelStripes(cx, 3, 20, 14);
-      // Calibrated tapered width matching 0.0150 world stripe + 0.0105 world gap continuously into sleeves
-      const swTop = 32;
-      const gapTop = 22;
-      const swBot = 24;
-      const gapBot = 16.5;
-      for (const seam of shoulderSeams) {
-        addTaperedEdgeBand(
-          seam.frontU * TEXTURE_SIZE,
-          seam.frontInwardDir,
-          -4,
-          swTop / 2 + 4,
-          -4,
-          swBot / 2 + 4
-        );
-        addTaperedEdgeBand(
-          seam.backU * TEXTURE_SIZE,
-          seam.backInwardDir,
-          -4,
-          swTop / 2 + 4,
-          -4,
-          swBot / 2 + 4
-        );
-        addTaperedEdgeBand(
-          seam.frontU * TEXTURE_SIZE,
-          seam.frontInwardDir,
-          swTop / 2 + gapTop,
-          swTop,
-          swBot / 2 + gapBot,
-          swBot
-        );
-        addTaperedEdgeBand(
-          seam.backU * TEXTURE_SIZE,
-          seam.backInwardDir,
-          swTop / 2 + gapTop,
-          swTop,
-          swBot / 2 + gapBot,
-          swBot
-        );
-      }
-    } else if (shoulderTrim === 'two-stripes') {
-      for (const cx of sleeveCenters) drawSleeveParallelStripes(cx, 2, 26, 18);
-      for (const seam of shoulderSeams) {
-        addTaperedEdgeBand(seam.frontU * TEXTURE_SIZE, seam.frontInwardDir, 14, 36, 10.5, 28);
-        addTaperedEdgeBand(seam.backU * TEXTURE_SIZE, seam.backInwardDir, 14, 36, 10.5, 28);
-      }
-    } else if (shoulderTrim === 'chevrons') {
+    if (shoulderTrim === 'chevrons') {
       for (const cx of sleeveCenters) {
         const count = 4;
         const step = sleeveLen / count;

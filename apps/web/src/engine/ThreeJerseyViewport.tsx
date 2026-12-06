@@ -15,11 +15,14 @@ import type { DesignConfig, UvZones } from '@trikot-bee/shared';
 import { createFabricPbrMaps } from './pbrTextures';
 import {
   buildProceduralJerseyGroup,
+  buildShoulderStripeRibbons,
   disposeSceneResources,
 } from './proceduralJersey';
+import { buildMannequinGroup, type MannequinStyle } from './proceduralMannequin';
 import { UvCanvasManager } from './uvCanvasManager';
 
 export type CameraViewPreset = 'front' | 'back' | 'three-quarter';
+export type { MannequinStyle };
 
 export interface ThreeJerseyViewportHandle {
   setCameraView: (view: CameraViewPreset) => void;
@@ -33,11 +36,25 @@ interface JerseySceneProps {
   config: DesignConfig;
   uvZones?: UvZones;
   meshUrl?: string | null;
+  mannequinMode: MannequinStyle;
   sceneApiRef: React.MutableRefObject<ThreeJerseyViewportHandle | null>;
   onUserOrbitStart?: () => void;
 }
 
-function getCameraCoords(view: CameraViewPreset): [number, number, number] {
+function getCameraCoords(
+  view: CameraViewPreset,
+  hasMannequin = false
+): [number, number, number] {
+  if (hasMannequin) {
+    switch (view) {
+      case 'front':
+        return [0, 0.03, 3.38];
+      case 'back':
+        return [0, 0.03, -3.38];
+      case 'three-quarter':
+        return [1.8, 0.28, 2.92];
+    }
+  }
   switch (view) {
     case 'front':
       return [0, 0.05, 2.55];
@@ -52,12 +69,14 @@ function JerseyScene({
   config,
   uvZones,
   meshUrl,
+  mannequinMode,
   sceneApiRef,
   onUserOrbitStart,
 }: JerseySceneProps) {
   const { gl, scene, camera } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
   const groupContainerRef = useRef<THREE.Group | null>(null);
+  const prevMannequinRef = useRef(mannequinMode !== 'none');
   const [loadedGltf, setLoadedGltf] = useState<THREE.Group | null>(null);
 
   // Persistent single UvCanvasManager & PBR maps per editor session (zero VRAM leaks)
@@ -87,28 +106,53 @@ function JerseyScene({
     });
   }, []);
 
-  // Tint inner lining dynamically to a shaded version of the base fabric color
+  const stripeMaterial = useMemo(() => {
+    return new THREE.MeshStandardMaterial({
+      color: new THREE.Color(config.trimColor),
+      normalMap: pbrMaps.normalMap,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: pbrMaps.roughnessMap,
+      roughness: 0.84,
+      metalness: 0.02,
+      aoMap: pbrMaps.aoMap,
+      aoMapIntensity: 0.35,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+  }, [pbrMaps]);
+
+  // Tint inner lining and 3D sewn stripes dynamically
   useEffect(() => {
     innerMaterial.color.set(config.baseColor).multiplyScalar(0.55);
   }, [config.baseColor, innerMaterial]);
 
+  useEffect(() => {
+    stripeMaterial.color.set(config.trimColor);
+  }, [config.trimColor, stripeMaterial]);
+
   // Adjust material finish dynamically without reallocating material
   useEffect(() => {
-    if (config.fabricFinish === 'satin') {
-      jerseyMaterial.roughness = 0.52;
-      jerseyMaterial.metalness = 0.1;
-      jerseyMaterial.normalScale.set(0.28, 0.28);
-    } else if (config.fabricFinish === 'pro-mesh') {
-      jerseyMaterial.roughness = 0.92;
-      jerseyMaterial.metalness = 0.01;
-      jerseyMaterial.normalScale.set(0.68, 0.68);
-    } else {
-      jerseyMaterial.roughness = 0.84;
-      jerseyMaterial.metalness = 0.02;
-      jerseyMaterial.normalScale.set(0.45, 0.45);
-    }
-    jerseyMaterial.needsUpdate = true;
-  }, [config.fabricFinish, jerseyMaterial]);
+    const applyFinish = (mat: THREE.MeshStandardMaterial) => {
+      if (config.fabricFinish === 'satin') {
+        mat.roughness = 0.52;
+        mat.metalness = 0.1;
+        mat.normalScale.set(0.28, 0.28);
+      } else if (config.fabricFinish === 'pro-mesh') {
+        mat.roughness = 0.92;
+        mat.metalness = 0.01;
+        mat.normalScale.set(0.68, 0.68);
+      } else {
+        mat.roughness = 0.84;
+        mat.metalness = 0.02;
+        mat.normalScale.set(0.45, 0.45);
+      }
+      mat.needsUpdate = true;
+    };
+    applyFinish(jerseyMaterial);
+    applyFinish(stripeMaterial);
+  }, [config.fabricFinish, jerseyMaterial, stripeMaterial]);
 
   // Optional external .glb/.gltf mesh loader when template provides one
   useEffect(() => {
@@ -165,6 +209,55 @@ function JerseyScene({
     };
   }, [proceduralGroup]);
 
+  // Seamless 3D sewn shoulder stripe ribbons (eliminates UV torso-to-sleeve seam)
+  const stripeRibbonsGroup = useMemo(() => {
+    if (loadedGltf) return null;
+    return buildShoulderStripeRibbons(config.cut, config.shoulderTrim, stripeMaterial);
+  }, [config.cut, config.shoulderTrim, stripeMaterial, loadedGltf]);
+
+  useEffect(() => {
+    return () => {
+      if (stripeRibbonsGroup) {
+        stripeRibbonsGroup.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry.dispose();
+          }
+        });
+      }
+    };
+  }, [stripeRibbonsGroup]);
+
+  // Optional toggleable athletic sports mannequin
+  const mannequinGroup = useMemo(() => {
+    if (loadedGltf || mannequinMode === 'none') return null;
+    return buildMannequinGroup(config.cut, mannequinMode);
+  }, [config.cut, mannequinMode, loadedGltf]);
+
+  useEffect(() => {
+    return () => {
+      if (mannequinGroup) {
+        disposeSceneResources(mannequinGroup);
+      }
+    };
+  }, [mannequinGroup]);
+
+  // Adjust camera framing smoothly when toggling mannequin on/off
+  useEffect(() => {
+    const hasMannequin = mannequinMode !== 'none';
+    if (prevMannequinRef.current === hasMannequin) return;
+    prevMannequinRef.current = hasMannequin;
+
+    const currentLen = camera.position.length();
+    if (hasMannequin && currentLen < 3.2) {
+      camera.position.setLength(3.38);
+    } else if (!hasMannequin && currentLen > 3.0) {
+      camera.position.setLength(2.55);
+    }
+    if (controlsRef.current) {
+      controlsRef.current.update();
+    }
+  }, [mannequinMode, camera]);
+
   // Trigger throttled 2D UV canvas repaint on any design config change
   useEffect(() => {
     uvManager.scheduleRender(config, uvZones);
@@ -181,14 +274,17 @@ function JerseyScene({
       pbrMaps.dispose();
       jerseyMaterial.dispose();
       innerMaterial.dispose();
+      stripeMaterial.dispose();
     };
-  }, [uvManager, pbrMaps, jerseyMaterial, innerMaterial]);
+  }, [uvManager, pbrMaps, jerseyMaterial, innerMaterial, stripeMaterial]);
+
+  const hasMannequin = mannequinMode !== 'none' && !loadedGltf;
 
   // Expose standardized camera controls & front/back WebP snapshot exporter
   useEffect(() => {
     sceneApiRef.current = {
       setCameraView: (view: CameraViewPreset) => {
-        const [x, y, z] = getCameraCoords(view);
+        const [x, y, z] = getCameraCoords(view, hasMannequin);
         camera.position.set(x, y, z);
         camera.lookAt(0, 0, 0);
         if (controlsRef.current) {
@@ -213,8 +309,8 @@ function JerseyScene({
           return gl.domElement.toDataURL('image/webp', 0.9);
         };
 
-        const frontDataUrl = renderFrom(getCameraCoords('front'));
-        const backDataUrl = renderFrom(getCameraCoords('back'));
+        const frontDataUrl = renderFrom(getCameraCoords('front', hasMannequin));
+        const backDataUrl = renderFrom(getCameraCoords('back', hasMannequin));
 
         // Restore user camera smoothly
         camera.position.copy(prevPos);
@@ -227,7 +323,10 @@ function JerseyScene({
         return { frontDataUrl, backDataUrl };
       },
     };
-  }, [camera, gl, scene, sceneApiRef]);
+    return () => {
+      sceneApiRef.current = null;
+    };
+  }, [camera, gl, scene, sceneApiRef, hasMannequin]);
 
   return (
     <>
@@ -248,12 +347,16 @@ function JerseyScene({
         {loadedGltf ? (
           <primitive object={loadedGltf} />
         ) : (
-          proceduralGroup && <primitive object={proceduralGroup} />
+          <>
+            {mannequinGroup && <primitive object={mannequinGroup} />}
+            {proceduralGroup && <primitive object={proceduralGroup} />}
+            {stripeRibbonsGroup && <primitive object={stripeRibbonsGroup} />}
+          </>
         )}
       </group>
 
       <ContactShadows
-        position={[0, -0.78, 0]}
+        position={[0, hasMannequin ? -1.08 : -0.78, 0]}
         opacity={0.22}
         scale={3.6}
         blur={2.4}
@@ -264,7 +367,7 @@ function JerseyScene({
         ref={controlsRef}
         enablePan={false}
         minDistance={1.6}
-        maxDistance={4.2}
+        maxDistance={4.8}
         minPolarAngle={Math.PI * 0.2}
         maxPolarAngle={Math.PI * 0.78}
         dampingFactor={0.07}
@@ -279,6 +382,7 @@ export interface ThreeJerseyViewportProps {
   config: DesignConfig;
   uvZones?: UvZones;
   meshUrl?: string | null;
+  mannequinMode?: MannequinStyle;
   className?: string;
   onUserOrbitStart?: () => void;
 }
@@ -286,7 +390,10 @@ export interface ThreeJerseyViewportProps {
 export const ThreeJerseyViewport = forwardRef<
   ThreeJerseyViewportHandle,
   ThreeJerseyViewportProps
->(function ThreeJerseyViewport({ config, uvZones, meshUrl, className, onUserOrbitStart }, ref) {
+>(function ThreeJerseyViewport(
+  { config, uvZones, meshUrl, mannequinMode = 'none', className, onUserOrbitStart },
+  ref
+) {
   const sceneApiRef = useRef<ThreeJerseyViewportHandle | null>(null);
 
   useImperativeHandle(ref, () => ({
@@ -316,6 +423,7 @@ export const ThreeJerseyViewport = forwardRef<
           config={config}
           uvZones={uvZones}
           meshUrl={meshUrl}
+          mannequinMode={mannequinMode}
           sceneApiRef={sceneApiRef}
           onUserOrbitStart={onUserOrbitStart}
         />

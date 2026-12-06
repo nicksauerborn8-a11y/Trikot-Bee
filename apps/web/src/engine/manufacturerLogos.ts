@@ -13,7 +13,9 @@ const BRAND_VECTORS: Record<Exclude<ManufacturerId, 'none' | 'custom'>, VectorLo
     "width": 120,
     "height": 120,
     "paths": [
-      "m24 19.535-8.697-15.07-4.659 2.687 7.145 12.383Zm-8.287 0L9.969 9.59 5.31 12.277l4.192 7.258ZM4.658 14.723l2.776 4.812H1.223L0 17.41Z"
+      "M4.658 14.723l2.776 4.812H1.223L0 17.41Z",
+      "M15.713 19.535L9.969 9.59 5.31 12.277l4.192 7.258Z",
+      "M24 19.535l-8.697-15.07-4.659 2.687 7.145 12.383Z"
     ]
   },
   "nike": {
@@ -199,20 +201,11 @@ export function getManufacturerSvg(
     const style = options.style ?? 'bands';
     const angle = options.angle ?? 0;
 
-    if (id === 'adidas' && style !== 'smooth' && palette.length === 3 && angle === 0) {
-      // Split the 3 Adidas mountain bars into individual path elements colored c1, c2, c3
-      const subPaths = def.paths[0]!
-        .split(/(?=[mM])/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (subPaths.length === 3) {
-        // Paths in BRAND_VECTORS.adidas go tall-right -> mid -> small-left; reverse so c1=left, c2=mid, c3=right
-        const barColors = [palette[2]!, palette[1]!, palette[0]!];
-        const coloredPaths = subPaths
-          .map((d, idx) => `<path d="${d}" fill="${barColors[idx]}"/>`)
-          .join('');
-        return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${def.viewBox}" fill-rule="evenodd" clip-rule="evenodd">${coloredPaths}</svg>`;
-      }
+    if (id === 'adidas' && style !== 'smooth' && palette.length === 3 && angle === 0 && def.paths.length === 3) {
+      const coloredPaths = def.paths
+        .map((d, idx) => `<path d="${d}" fill="${palette[idx]!}"/>`)
+        .join('');
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${def.viewBox}" fill-rule="evenodd" clip-rule="evenodd">${coloredPaths}</svg>`;
     }
 
     const rad = (angle * Math.PI) / 180;

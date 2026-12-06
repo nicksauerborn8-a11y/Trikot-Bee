@@ -82,6 +82,16 @@ describe('manufacturerLogos', () => {
     expect(adidasThreeBar).toContain('fill="#00893D"');
     expect(adidasThreeBar).toContain('fill="#FFFFFF"');
     expect(adidasThreeBar).toContain('fill="#DC2626"');
+    const adidasPathDs = Array.from(adidasThreeBar!.matchAll(/<path d="([^"]+)"/g)).map(
+      (m) => m[1]!
+    );
+    expect(adidasPathDs).toHaveLength(3);
+    for (const d of adidasPathDs) {
+      expect(d.startsWith('M')).toBe(true);
+    }
+    expect(adidasPathDs[0]).toMatch(/^M4\.658 /);
+    expect(adidasPathDs[1]).toMatch(/^M15\.713 /);
+    expect(adidasPathDs[2]).toMatch(/^M24 /);
 
     // Rotated gradient angle updates x1/y1/x2/y2 coordinates
     const angled = getManufacturerSvg('nike', '#111111', {
