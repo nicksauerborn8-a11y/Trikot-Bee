@@ -81,4 +81,22 @@ describe('buildMannequinGroup', () => {
     expect(longBox.max.x).toBeGreaterThan(0.6);
     expect(longBox.min.y).toBeLessThan(shortBox.min.y);
   });
+
+  it('tapers mannequin_neck top ring cleanly inward inside the head jawline with no protruding flat cylinder edge', () => {
+    const mannequin = buildMannequinGroup('set-in', 'dark');
+    const neck = mannequin.getObjectByName('mannequin_neck') as THREE.Mesh;
+    const nPos = neck.geometry.getAttribute('position') as THREE.BufferAttribute;
+
+    let topMaxAbsX = 0;
+    let baseMaxAbsX = 0;
+    for (let i = 0; i < nPos.count; i++) {
+      const y = nPos.getY(i);
+      const absX = Math.abs(nPos.getX(i));
+      if (y > 0.66) topMaxAbsX = Math.max(topMaxAbsX, absX);
+      if (y < 0.45) baseMaxAbsX = Math.max(baseMaxAbsX, absX);
+    }
+
+    expect(topMaxAbsX).toBeLessThan(0.055);
+    expect(baseMaxAbsX).toBeGreaterThan(0.14);
+  });
 });

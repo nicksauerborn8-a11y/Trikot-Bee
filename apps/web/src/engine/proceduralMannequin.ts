@@ -11,10 +11,14 @@ function buildInsetTorsoGeometry(): THREE.BufferGeometry {
 
   for (let iy = 0; iy <= segsY; iy++) {
     const u = iy / segsY;
-    const y = THREE.MathUtils.lerp(-0.56, 0.51, u);
-    // Keep strictly (~88%) inside outer jersey shell so fabric drape wraps cleanly without chest poke-through
-    const rx = (0.32 - 0.025 * Math.sin(u * Math.PI * 0.92) + Math.pow(u, 1.2) * 0.02) * THREE.MathUtils.lerp(1, 0.42, Math.pow(Math.max(0, (u - 0.72) / 0.28), 1.6));
-    const rz = (0.165 + 0.024 * Math.sin(u * Math.PI)) * THREE.MathUtils.lerp(1, 0.56, Math.pow(Math.max(0, (u - 0.72) / 0.28), 1.5));
+    const y = THREE.MathUtils.lerp(-0.56, 0.49, u);
+    // Stay strictly inside outer jersey shell while supporting broad shoulder/chest silhouette
+    const shoulderEase = Math.pow(Math.max(0, (u - 0.68) / 0.32), 1.55);
+    const rx =
+      (0.318 - 0.024 * Math.sin(u * Math.PI * 0.92) + Math.pow(u, 1.2) * 0.022) *
+      THREE.MathUtils.lerp(1, 0.48, shoulderEase);
+    const rz =
+      (0.165 + 0.022 * Math.sin(u * Math.PI)) * THREE.MathUtils.lerp(1, 0.54, shoulderEase);
 
     for (let ir = 0; ir <= segsR; ir++) {
       const theta = (ir / segsR) * Math.PI * 2;
@@ -46,20 +50,23 @@ function buildInsetTorsoGeometry(): THREE.BufferGeometry {
 
 function buildNeckGeometry(): THREE.BufferGeometry {
   const segsR = 32;
-  const segsY = 14;
+  const segsY = 18;
   const positions: number[] = [];
   const indices: number[] = [];
 
   for (let iy = 0; iy <= segsY; iy++) {
     const t = iy / segsY;
-    const y = THREE.MathUtils.lerp(0.43, 0.64, t);
-    const baseFlare = Math.pow(1 - t, 2.2) * 0.042;
-    const r = 0.08 + baseFlare - Math.sin(t * Math.PI) * 0.003;
+    const y = THREE.MathUtils.lerp(0.41, 0.71, t);
+    // Broad elliptical trapezius base tapering organically through neck & tucking smoothly inside skull base
+    const trapWeight = Math.pow(Math.max(0, 1 - t / 0.42), 2.0);
+    const skullTuck = Math.pow(Math.max(0, (t - 0.58) / 0.42), 1.35);
+    const rx = THREE.MathUtils.lerp(0.068, 0.195, trapWeight) * THREE.MathUtils.lerp(1, 0.56, skullTuck);
+    const rz = THREE.MathUtils.lerp(0.066, 0.105, trapWeight) * THREE.MathUtils.lerp(1, 0.56, skullTuck);
     const cz = THREE.MathUtils.lerp(0.012, 0.022, t);
 
     for (let ir = 0; ir <= segsR; ir++) {
       const theta = (ir / segsR) * Math.PI * 2;
-      positions.push(Math.cos(theta) * r, y, cz + Math.sin(theta) * r * 0.95);
+      positions.push(Math.cos(theta) * rx, y, cz + Math.sin(theta) * rz);
     }
   }
 
@@ -81,16 +88,16 @@ function buildNeckGeometry(): THREE.BufferGeometry {
 }
 
 function buildStylizedHeadGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.114, 28, 24);
+  const geo = new THREE.SphereGeometry(0.115, 28, 24);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    // Elongate head vertically with balanced athletic proportions and clean jawline taper
-    const jawTaper = y < 0 ? 1 + y * 2.0 : 1;
-    const nx = x * 0.88 * Math.max(0.66, jawTaper);
-    const ny = y * 1.15 + 0.745;
+    // Natural athletic skull + fuller jawline cleanly covering tapered neck insertion
+    const jawTaper = y < 0 ? 1 + y * 1.45 : 1;
+    const nx = x * 0.9 * Math.max(0.72, jawTaper);
+    const ny = y * 1.15 + 0.735;
     const nz = z * 0.98 + (y < 0 ? Math.max(0, z) * 0.14 : 0) + 0.022;
     pos.setXYZ(i, nx, ny, nz);
   }
@@ -103,17 +110,17 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
   const curve = new THREE.CatmullRomCurve3(
     isLongSleeve
       ? [
-          new THREE.Vector3(dir * 0.27, 0.376, 0.008),
-          new THREE.Vector3(dir * 0.45, 0.14, 0.012),
-          new THREE.Vector3(dir * 0.56, -0.12, 0.022),
-          new THREE.Vector3(dir * 0.66, -0.48, 0.046),
+          new THREE.Vector3(dir * 0.305, 0.362, 0.008),
+          new THREE.Vector3(dir * 0.495, 0.14, 0.018),
+          new THREE.Vector3(dir * 0.575, -0.12, 0.032),
+          new THREE.Vector3(dir * 0.585, -0.49, 0.048),
         ]
       : [
-          new THREE.Vector3(dir * 0.27, 0.376, 0.008),
-          new THREE.Vector3(dir * 0.45, 0.23, 0.008),
-          new THREE.Vector3(dir * 0.56, 0.04, 0.014),
-          new THREE.Vector3(dir * 0.59, -0.22, 0.032),
-          new THREE.Vector3(dir * 0.56, -0.44, 0.056),
+          new THREE.Vector3(dir * 0.305, 0.362, 0.008),
+          new THREE.Vector3(dir * 0.44, 0.25, 0.008),
+          new THREE.Vector3(dir * 0.52, 0.06, 0.014),
+          new THREE.Vector3(dir * 0.53, -0.2, 0.032),
+          new THREE.Vector3(dir * 0.5, -0.44, 0.052),
         ]
   );
 
@@ -130,8 +137,8 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
     const bi = new THREE.Vector3().crossVectors(tangent, up).normalize();
 
     const r =
-      THREE.MathUtils.lerp(0.084, isLongSleeve ? 0.048 : 0.047, Math.pow(t, 0.85)) +
-      Math.sin(t * Math.PI) * 0.006;
+      THREE.MathUtils.lerp(0.078, isLongSleeve ? 0.046 : 0.047, Math.pow(t, 0.85)) +
+      Math.sin(t * Math.PI) * 0.004;
 
     for (let ir = 0; ir <= radialSegs; ir++) {
       const phi = (ir / radialSegs) * Math.PI * 2;

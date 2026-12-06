@@ -354,4 +354,25 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
     const bandaGroup = buildShoulderStripeRibbons('set-in', 'banda', stripeMat);
     expect(bandaGroup.children).toHaveLength(0);
   });
+
+  it('sculpts broad anatomical clavicle/acromion shoulders (~18 deg slope) instead of a steep bottle cone', () => {
+    const { outer, inner } = makeTestMaterials();
+    const group = buildProceduralJerseyGroup('set-in', outer, inner);
+    const torso = group.getObjectByName('torso') as THREE.Mesh;
+    const pos = torso.geometry.getAttribute('position') as THREE.BufferAttribute;
+
+    let acromionY = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      if (Math.abs(pos.getX(i)) >= 0.34 && pos.getY(i) > acromionY) {
+        acromionY = pos.getY(i);
+      }
+    }
+    expect(acromionY).toBeGreaterThanOrEqual(0.46);
+
+    const sideCollar = getNeckRimPoint(0, 'set-in');
+    const dy = sideCollar.y - acromionY;
+    const dx = 0.345 - sideCollar.x;
+    const slopeDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+    expect(slopeDeg).toBeLessThan(26);
+  });
 });

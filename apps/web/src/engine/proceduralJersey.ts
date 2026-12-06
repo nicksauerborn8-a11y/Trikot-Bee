@@ -39,43 +39,47 @@ export function getNeckRimPoint(theta: number, cut: JerseyCut): THREE.Vector3 {
   const cosT = Math.cos(theta);
   const sinT = Math.sin(theta);
 
-  const neckRx = 0.168;
-  const neckRz = 0.142;
-  const baseNeckY = 0.585;
+  const neckRx = 0.156;
+  const neckRz = 0.132;
+  const baseNeckY = 0.565;
 
   let drop = 0;
   if (sinT > 0) {
     if (cut === 'v-neck') {
       const d = Math.min(1, Math.abs(theta - Math.PI / 2) / (Math.PI / 2));
       const vShape = Math.max(0, 1 - d * 1.15);
-      drop = vShape * 0.178;
+      drop = vShape * 0.165;
     } else if (cut === 'overlap-v') {
       const d = Math.min(1, Math.abs(theta - Math.PI / 2) / (Math.PI / 2));
       const vShape = Math.max(0, 1 - d * 1.05);
-      drop = Math.pow(vShape, 1.1) * 0.138;
+      drop = Math.pow(vShape, 1.1) * 0.132;
     } else {
-      const frontDropMax = cut === 'polo' ? 0.11 : 0.076;
-      const frontPow = cut === 'polo' ? 1.35 : 1.8;
+      const frontDropMax = cut === 'polo' ? 0.105 : 0.072;
+      const frontPow = cut === 'polo' ? 1.35 : 1.65;
       drop = Math.pow(sinT, frontPow) * frontDropMax;
     }
   } else {
     drop = Math.pow(-sinT, 1.9) * 0.022;
   }
 
-  return new THREE.Vector3(cosT * neckRx, baseNeckY - drop, 0.015 + sinT * neckRz);
+  // Subtle lateral trapezius & nape contour so side collar hugs neck without upward "horns"
+  const sideDrop = 0.022 * Math.pow(Math.abs(cosT), 1.6);
+  const backDip = sinT < 0 ? Math.pow(-sinT, 2.0) * 0.01 : 0;
+
+  return new THREE.Vector3(cosT * neckRx, baseNeckY - drop - sideDrop - backDip, 0.015 + sinT * neckRz);
 }
 
 /**
  * Computes a point on the torso shell for normalized height t in [0, 1] and angle theta.
- * For t in [0, 0.68]: contoured athletic torso (hem -> waist taper -> chest/armpit at y=0.30).
- * For t in [0.68, 1]: broad athletic shoulder contour rising smoothly into getNeckRimPoint.
+ * For t in [0, 0.68]: contoured athletic torso (hem -> waist taper -> chest/armpit at y=0.34).
+ * For t in [0.68, 1]: anatomical Bezier shoulder contour across acromion & clavicle into getNeckRimPoint.
  */
 function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vector3 {
   const cosT = Math.cos(theta);
   const sinT = Math.sin(theta);
 
   const yMin = -0.64;
-  const chestLineY = 0.30;
+  const chestLineY = 0.34;
   const shoulderSplit = 0.68;
 
   const xSign = Math.sign(cosT);
@@ -87,10 +91,10 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
 
     // Athletic V-taper: subtle hip flare at hem -> contoured athletic waist -> broad upper chest/lats
     const rx =
-      0.368 -
-      0.032 * Math.sin(u * Math.PI * 0.92) +
-      Math.pow(u, 1.3) * 0.026;
-    const rz = 0.188 + 0.032 * Math.sin(u * Math.PI * 0.95);
+      0.362 -
+      0.03 * Math.sin(u * Math.PI * 0.92) +
+      Math.pow(u, 1.35) * 0.028;
+    const rz = 0.186 + 0.03 * Math.sin(u * Math.PI * 0.95);
 
     const x = xSign * Math.pow(Math.abs(cosT), 0.88) * rx;
     // Bilateral pectoral fullness on upper front + subtle sternum hollow + scapulae/spine relief on back
@@ -111,17 +115,31 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
   }
 
   const k = (t - shoulderSplit) / (1 - shoulderSplit);
-  // Natural tailored trapezius slope from broad upper shoulder smoothly into neck rim
+  const oneMinusK = 1 - k;
   const smoothK = k * k * (3 - 2 * k);
-  const yEase = THREE.MathUtils.lerp(smoothK, Math.pow(k, 0.68), 0.65);
-  const xEase = Math.pow(k, 1.72);
 
   const chestRing = sampleTorsoPoint(shoulderSplit, theta, cut);
   const neckPoint = getNeckRimPoint(theta, cut);
 
-  const x = THREE.MathUtils.lerp(chestRing.x, neckPoint.x, xEase);
-  const z = THREE.MathUtils.lerp(chestRing.z, neckPoint.z, smoothK);
-  const y = THREE.MathUtils.lerp(chestRing.y, neckPoint.y, yEase);
+  // Anatomical cubic Bezier over broad deltoid/acromion (~18 deg collarbone slope) into neck rim
+  const sideWeight = cosT * cosT;
+  const p1x = chestRing.x * 1.065;
+  const p2x = THREE.MathUtils.lerp(chestRing.x, neckPoint.x, 0.22);
+  const p1y = THREE.MathUtils.lerp(chestRing.y + 0.06, chestRing.y + 0.132, sideWeight);
+  const p2y = THREE.MathUtils.lerp(neckPoint.y - 0.015, neckPoint.y - 0.029, sideWeight);
+
+  const x =
+    oneMinusK ** 3 * chestRing.x +
+    3 * oneMinusK ** 2 * k * p1x +
+    3 * oneMinusK * k ** 2 * p2x +
+    k ** 3 * neckPoint.x;
+  const y =
+    oneMinusK ** 3 * chestRing.y +
+    3 * oneMinusK ** 2 * k * p1y +
+    3 * oneMinusK * k ** 2 * p2y +
+    k ** 3 * neckPoint.y;
+  const clavicleFullness = Math.max(0, sinT) * Math.sin(k * Math.PI) * 0.008;
+  const z = THREE.MathUtils.lerp(chestRing.z, neckPoint.z, smoothK) + clavicleFullness;
 
   return new THREE.Vector3(x, y, z);
 }
@@ -189,26 +207,26 @@ export function sampleSleevePoint(
   theta: number
 ): THREE.Vector3 {
   const isLong = cut === 'long-sleeve';
-  const length = isLong ? 0.85 : 0.40;
+  const length = isLong ? 0.85 : 0.4;
   const dir = side === 'right' ? 1 : -1;
-  const shoulderX = dir * 0.270;
-  const shoulderY = 0.376;
+  const shoulderX = dir * 0.305;
+  const shoulderY = 0.362;
 
   const angleDown = isLong
-    ? THREE.MathUtils.lerp(0.60, 1.10, Math.pow(t, 0.78))
-    : THREE.MathUtils.lerp(0.60, 0.84, t);
+    ? THREE.MathUtils.lerp(0.46, 1.24, Math.pow(t, 0.62))
+    : THREE.MathUtils.lerp(0.46, 1.08, Math.pow(t, 0.72));
 
   let rootEase = 1;
   let deltoidZ = 0;
-  if (t < 0.24) {
-    const k = t / 0.24;
+  if (t < 0.22) {
+    const k = t / 0.22;
     const smooth = k * k * (3 - 2 * k);
-    rootEase = THREE.MathUtils.lerp(0.92, 1, smooth);
+    rootEase = THREE.MathUtils.lerp(0.93, 1, smooth);
     deltoidZ = Math.sin(k * Math.PI) * 0.006;
   }
-  const radiusY = THREE.MathUtils.lerp(0.115, isLong ? 0.078 : 0.104, Math.pow(t, 0.85)) * rootEase;
+  const radiusY = THREE.MathUtils.lerp(0.114, isLong ? 0.074 : 0.096, Math.pow(t, 0.82)) * rootEase;
   const radiusZ =
-    THREE.MathUtils.lerp(0.111, isLong ? 0.076 : 0.101, Math.pow(t, 0.85)) * rootEase + deltoidZ;
+    THREE.MathUtils.lerp(0.11, isLong ? 0.072 : 0.094, Math.pow(t, 0.82)) * rootEase + deltoidZ;
 
   const bend = isLong ? Math.sin(t * Math.PI) * 0.028 : Math.sin(t * Math.PI) * 0.004;
   const cx = shoulderX + dir * Math.cos(angleDown) * (t * length);
@@ -467,12 +485,12 @@ export function buildShoulderStripeRibbons(
     // two-stripes continue to cuff border
     const tEnd = trim === 'three-stripes' ? (cut === 'long-sleeve' ? 0.24 : 0.48) : 0.833;
 
-    // Continuous ridge spline: collar edge -> upper shoulder -> armhole transition -> outer sleeve ridge
+    // Continuous ridge spline: collar edge -> clavicle/acromion -> deltoid cap -> sleeve ridge
     const ridgeControls: THREE.Vector3[] = [
       sampleTorsoPoint(0.992, torsoTheta, cut),
-      sampleTorsoPoint(0.92, torsoTheta, cut),
-      sampleTorsoPoint(0.84, torsoTheta, cut),
-      sampleSleevePoint(side, cut, 0.08, Math.PI),
+      sampleTorsoPoint(0.91, torsoTheta, cut),
+      sampleTorsoPoint(0.83, torsoTheta, cut),
+      sampleSleevePoint(side, cut, 0.06, Math.PI),
       sampleSleevePoint(side, cut, tEnd * 0.45, Math.PI),
       sampleSleevePoint(side, cut, tEnd * 0.74, Math.PI),
       sampleSleevePoint(side, cut, tEnd, Math.PI),
@@ -498,7 +516,7 @@ export function buildShoulderStripeRibbons(
         // Subtle Z curvature drop-off so outer stripes hug curved shoulder/sleeve smoothly
         const surfRadius = THREE.MathUtils.lerp(0.165, 0.106, u);
         const dropZ = (zCenter * zCenter) / (2 * surfRadius);
-        const lift = 0.0038 - dropZ * 0.45;
+        const lift = 0.003 - dropZ * 0.42;
 
         const cx = p.x + nx * lift;
         const cy = p.y + ny * lift;
