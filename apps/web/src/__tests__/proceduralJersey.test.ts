@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import type { JerseyCut } from '@trikot-bee/shared';
+import { DEFAULT_UV_ZONES, type JerseyCut, type LogoZoneId } from '@trikot-bee/shared';
 import {
   buildProceduralJerseyGroup,
   buildShoulderStripeRibbons,
   getNeckRimPoint,
+  sampleSleevePoint,
 } from '../engine/proceduralJersey';
 
 const ALL_CUTS: JerseyCut[] = ['set-in', 'raglan', 'polo', 'v-neck', 'overlap-v', 'long-sleeve'];
@@ -374,5 +375,129 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
     const dx = 0.345 - sideCollar.x;
     const slopeDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
     expect(slopeDeg).toBeLessThan(26);
+  });
+
+  it('blends sleeve shoulder cap depth and slope seamlessly into torso armhole with no detached step', () => {
+    const { outer, inner } = makeTestMaterials();
+    for (const cut of ALL_CUTS) {
+      const group = buildProceduralJerseyGroup(cut, outer, inner);
+      const torso = group.getObjectByName('torso') as THREE.Mesh;
+      const rightSleeve = group.getObjectByName('sleeve_right') as THREE.Mesh;
+
+      // Sleeve root Z-depth must closely match the torso's armhole depth so no shadow cliff forms
+      const rootFront = sampleSleevePoint('right', cut, 0.04, Math.PI / 2);
+      const rootBack = sampleSleevePoint('right', cut, 0.04, (3 * Math.PI) / 2);
+      const sleeveRootDepthZ = rootFront.z - rootBack.z;
+      expect(sleeveRootDepthZ).toBeGreaterThanOrEqual(0.245);
+
+      // Sleeve upper deltoid starts gently (~15-26 deg) matching shoulder slope rather than dropping sharply
+      const p0 = sampleSleevePoint('right', cut, 0.0, Math.PI);
+      const p1 = sampleSleevePoint('right', cut, 0.12, Math.PI);
+      const dropSlopeDeg = (Math.atan2(p0.y - p1.y, Math.abs(p1.x - p0.x)) * 180) / Math.PI;
+      expect(dropSlopeDeg).toBeLessThan(34);
+      expect(dropSlopeDeg).toBeGreaterThan(2);
+
+      // Verify blended root normals on upper sleeve cap point smoothly outward/upward (positive Y)
+      const sPos = rightSleeve.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const sNorm = rightSleeve.geometry.getAttribute('normal') as THREE.BufferAttribute;
+      let upperCapNormYSum = 0;
+      let upperCapCount = 0;
+      for (let i = 0; i < 37 && i < sPos.count; i++) {
+        if (sPos.getY(i) > 0.42) {
+          upperCapNormYSum += sNorm.getY(i);
+          upperCapCount++;
+        }
+      }
+      expect(upperCapCount).toBeGreaterThan(0);
+      expect(upperCapNormYSum / upperCapCount).toBeGreaterThan(0.45);
+
+      // Verify torso and sleeve stay structurally watertight
+      expect(torso.geometry.getAttribute('position').count).toBeGreaterThan(500);
+    }
+  });
+
+  it('strictly isolates torso and sleeve UV islands so chest logos NEVER land on sleeves and sleeve logos NEVER land on torso', () => {
+    const { outer, inner } = makeTestMaterials();
+
+    const findNearestVertexForUv = (mesh: THREE.Mesh, targetU: number, targetV: number) => {
+      const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
+      const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      let minDist = Infinity;
+      let bestPos = new THREE.Vector3();
+      for (let i = 0; i < uv.count; i++) {
+        const d = Math.hypot(uv.getX(i) - targetU, uv.getY(i) - targetV);
+        if (d < minDist) {
+          minDist = d;
+          bestPos.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+        }
+      }
+      return { minDist, pos: bestPos };
+    };
+
+    for (const cut of ALL_CUTS) {
+      const group = buildProceduralJerseyGroup(cut, outer, inner);
+      const torso = group.getObjectByName('torso') as THREE.Mesh;
+      const leftSleeve = group.getObjectByName('sleeve_left') as THREE.Mesh;
+      const rightSleeve = group.getObjectByName('sleeve_right') as THREE.Mesh;
+
+      // 1. Disjoint UV V-ranges: torso strictly <= 0.705, sleeves strictly >= 0.715
+      const tUv = torso.geometry.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < tUv.count; i++) {
+        expect(tUv.getY(i)).toBeGreaterThanOrEqual(0.075);
+        expect(tUv.getY(i)).toBeLessThanOrEqual(0.705);
+      }
+      for (const sleeve of [leftSleeve, rightSleeve]) {
+        const sUv = sleeve.geometry.getAttribute('uv') as THREE.BufferAttribute;
+        for (let i = 0; i < sUv.count; i++) {
+          expect(sUv.getY(i)).toBeGreaterThanOrEqual(0.715);
+          expect(sUv.getY(i)).toBeLessThanOrEqual(0.965);
+        }
+      }
+
+      // 2. Chest zones map strictly to FRONT torso (z > 0.10) and are far from sleeve UV space
+      for (const zoneId of ['chest_left', 'chest_center', 'chest_right'] as LogoZoneId[]) {
+        const z = DEFAULT_UV_ZONES[zoneId]!;
+        const cu = z.x + z.width / 2;
+        const cv = z.y + z.height / 2;
+        const onTorso = findNearestVertexForUv(torso, cu, cv);
+        const onLeft = findNearestVertexForUv(leftSleeve, cu, cv);
+        const onRight = findNearestVertexForUv(rightSleeve, cu, cv);
+
+        expect(onTorso.minDist).toBeLessThan(0.04);
+        expect(onTorso.pos.z).toBeGreaterThan(0.1);
+        expect(Math.abs(onTorso.pos.x)).toBeLessThan(0.28);
+        expect(onLeft.minDist).toBeGreaterThan(0.25);
+        expect(onRight.minDist).toBeGreaterThan(0.25);
+      }
+
+      // 3. Sleeve zones map strictly to their respective sleeve (|x| > 0.36) and NEVER to torso
+      const leftZone = DEFAULT_UV_ZONES.sleeve_left!;
+      const leftCenterU = leftZone.x + leftZone.width / 2;
+      const leftCenterV = leftZone.y + leftZone.height / 2;
+      const onLeftSleeve = findNearestVertexForUv(leftSleeve, leftCenterU, leftCenterV);
+      const leftOnTorso = findNearestVertexForUv(torso, leftCenterU, leftCenterV);
+      expect(onLeftSleeve.minDist).toBeLessThan(0.04);
+      expect(onLeftSleeve.pos.x).toBeLessThan(-0.36);
+      expect(leftOnTorso.minDist).toBeGreaterThan(0.12);
+
+      const rightZone = DEFAULT_UV_ZONES.sleeve_right!;
+      const rightCenterU = rightZone.x + rightZone.width / 2;
+      const rightCenterV = rightZone.y + rightZone.height / 2;
+      const onRightSleeve = findNearestVertexForUv(rightSleeve, rightCenterU, rightCenterV);
+      const rightOnTorso = findNearestVertexForUv(torso, rightCenterU, rightCenterV);
+      expect(onRightSleeve.minDist).toBeLessThan(0.04);
+      expect(onRightSleeve.pos.x).toBeGreaterThan(0.36);
+      expect(rightOnTorso.minDist).toBeGreaterThan(0.12);
+
+      // 4. Back zones map strictly to BACK torso (z < -0.05) and NEVER to sleeves
+      for (const zoneId of ['neck_back', 'back_lower'] as LogoZoneId[]) {
+        const z = DEFAULT_UV_ZONES[zoneId]!;
+        const cu = z.x + z.width / 2;
+        const cv = z.y + z.height / 2;
+        const onTorso = findNearestVertexForUv(torso, cu, cv);
+        expect(onTorso.minDist).toBeLessThan(0.04);
+        expect(onTorso.pos.z).toBeLessThan(-0.05);
+      }
+    }
   });
 });

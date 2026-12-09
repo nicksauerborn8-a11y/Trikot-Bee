@@ -19,6 +19,25 @@ const TORSO_UV_ASPECT = 0.72;
 const SLEEVE_UV_ASPECT = 0.94;
 
 /**
+ * Returns the normalized UV panel clip rectangle for a logo or text zone so no graphic
+ * can ever spill across UV island boundaries (e.g. from chest onto sleeves or back).
+ */
+export function getUvPanelClipRect(
+  zone: TextZoneId
+): { x: number; y: number; width: number; height: number } {
+  if (zone === 'sleeve_left') {
+    return { x: 0.015, y: 0.715, width: 0.47, height: 0.215 };
+  }
+  if (zone === 'sleeve_right') {
+    return { x: 0.515, y: 0.715, width: 0.47, height: 0.215 };
+  }
+  if (zone === 'neck_back' || zone === 'back_lower' || zone === 'back_free') {
+    return { x: 0.515, y: 0.068, width: 0.47, height: 0.638 };
+  }
+  return { x: 0.015, y: 0.068, width: 0.47, height: 0.638 };
+}
+
+/**
  * Persistent texture update without reallocating GPU memory.
  */
 export function syncCanvasToTexture(texture: THREE.CanvasTexture): void {
@@ -2535,6 +2554,7 @@ export class UvCanvasManager {
         const posX = Math.max(0.075, Math.min(0.425, rawU)) * TEXTURE_SIZE;
         const posY = Math.max(0.14, Math.min(0.56, rawV)) * TEXTURE_SIZE;
 
+        const mfgClip = getUvPanelClipRect(config.manufacturerLogoPosition);
         this.fabricCanvas.add(
           new fabric.FabricImage(mfgSource, {
             left: posX,
@@ -2543,12 +2563,19 @@ export class UvCanvasManager {
             originY: 'center',
             scaleX: fitScale * TORSO_UV_ASPECT,
             scaleY: fitScale,
+            clipPath: new fabric.Rect({
+              left: mfgClip.x * TEXTURE_SIZE,
+              top: mfgClip.y * TEXTURE_SIZE,
+              width: mfgClip.width * TEXTURE_SIZE,
+              height: mfgClip.height * TEXTURE_SIZE,
+              absolutePositioned: true,
+            }),
           })
         );
       }
     }
 
-    // 7. User placed logos (with 1:1 UV aspect correction & optional recoloring)
+    // 7. User placed logos (with 1:1 UV aspect correction, panel clipping & optional recoloring)
     for (const { logo, img } of loadedLogos) {
       if (!img) continue;
       const zone = zones[logo.zone] ?? DEFAULT_UV_ZONES[logo.zone];
@@ -2577,6 +2604,7 @@ export class UvCanvasManager {
       const maxW = zone.width * TEXTURE_SIZE * logo.scale;
       const maxH = zone.height * TEXTURE_SIZE * logo.scale;
       const fitScale = Math.min(maxW / (imgW * aspectX), maxH / imgH);
+      const logoClip = getUvPanelClipRect(logo.zone);
 
       this.fabricCanvas.add(
         new fabric.FabricImage(logoSource, {
@@ -2588,13 +2616,22 @@ export class UvCanvasManager {
           scaleY: fitScale,
           angle: logo.rotation,
           opacity: logo.opacity,
+          clipPath: new fabric.Rect({
+            left: logoClip.x * TEXTURE_SIZE,
+            top: logoClip.y * TEXTURE_SIZE,
+            width: logoClip.width * TEXTURE_SIZE,
+            height: logoClip.height * TEXTURE_SIZE,
+            absolutePositioned: true,
+          }),
         })
       );
     }
 
-    // 8. Free custom texts placed anywhere on the jersey
+    // 8. Free custom texts placed anywhere on the jersey (clipped strictly to their UV panel)
     for (const ct of config.customTexts ?? []) {
       const anchor = this.resolveTextZoneAnchor(ct.zone, zones);
+      const panelClip = getUvPanelClipRect(ct.zone);
+      const prevLen = this.fabricCanvas.getObjects().length;
       this.addDecoratedText({
         text: ct.text,
         left: (anchor.cx + ct.offsetX * anchor.travelX) * TEXTURE_SIZE,
@@ -2613,6 +2650,19 @@ export class UvCanvasManager {
         gradientColors: ct.gradientColors,
         gradientAngle: ct.gradientAngle,
       });
+      const objs = this.fabricCanvas.getObjects();
+      for (let i = prevLen; i < objs.length; i++) {
+        const obj = objs[i];
+        if (obj && !obj.clipPath) {
+          obj.clipPath = new fabric.Rect({
+            left: panelClip.x * TEXTURE_SIZE,
+            top: panelClip.y * TEXTURE_SIZE,
+            width: panelClip.width * TEXTURE_SIZE,
+            height: panelClip.height * TEXTURE_SIZE,
+            absolutePositioned: true,
+          });
+        }
+      }
     }
 
     this.fabricCanvas.renderAll();

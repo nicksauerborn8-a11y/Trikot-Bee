@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   castVoteSchema,
   createContestSchema,
+  startContestSchema,
   submitToContestSchema,
   updateContestSchema,
 } from '@trikot-bee/shared';
@@ -13,6 +14,7 @@ import {
   getContestDetail,
   getContestLeaderboard,
   listContests,
+  startContest,
   submitDesignToContest,
   updateContest,
 } from '../../application/contestService.js';
@@ -49,6 +51,14 @@ contestRoutes.patch('/api/v1/contests/:id', requireRole('MODERATOR', 'ADMIN'), a
   const { id } = contestIdParams.parse({ id: c.req.param('id') });
   const input = updateContestSchema.parse(await c.req.json());
   const contest = await updateContest(c.get('db'), id, input);
+  return c.json({ contest }, 200);
+});
+
+contestRoutes.post('/api/v1/contests/:id/start', requireRole('MODERATOR', 'ADMIN'), async (c) => {
+  const { id } = contestIdParams.parse({ id: c.req.param('id') });
+  const rawBody = await c.req.text();
+  const input = startContestSchema.parse(rawBody.trim() ? JSON.parse(rawBody) : {});
+  const contest = await startContest(c.get('db'), id, input);
   return c.json({ contest }, 200);
 });
 

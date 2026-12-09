@@ -5,7 +5,7 @@ INSERT OR IGNORE INTO templates (id, name, cut, mesh_storage_key, normal_map_key
     'set-in',
     'procedural://set-in',
     'procedural://fabric-mesh-normal',
-    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.11,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.61,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
+    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.2,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.7,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
     1
   ),
   (
@@ -14,7 +14,7 @@ INSERT OR IGNORE INTO templates (id, name, cut, mesh_storage_key, normal_map_key
     'raglan',
     'procedural://raglan',
     'procedural://fabric-mesh-normal',
-    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.11,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.61,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
+    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.2,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.7,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
     1
   ),
   (
@@ -23,7 +23,7 @@ INSERT OR IGNORE INTO templates (id, name, cut, mesh_storage_key, normal_map_key
     'polo',
     'procedural://polo',
     'procedural://fabric-pique-normal',
-    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.11,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.61,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
+    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.2,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.7,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
     1
   ),
   (
@@ -32,7 +32,7 @@ INSERT OR IGNORE INTO templates (id, name, cut, mesh_storage_key, normal_map_key
     'v-neck',
     'procedural://v-neck',
     'procedural://fabric-mesh-normal',
-    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.11,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.61,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
+    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.2,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.7,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
     1
   ),
   (
@@ -41,7 +41,7 @@ INSERT OR IGNORE INTO templates (id, name, cut, mesh_storage_key, normal_map_key
     'long-sleeve',
     'procedural://long-sleeve',
     'procedural://fabric-mesh-normal',
-    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.11,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.61,"y":0.77,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
+    '{"chest_left":{"x":0.27,"y":0.24,"width":0.085,"height":0.085,"label":"Brust links"},"chest_center":{"x":0.14,"y":0.36,"width":0.22,"height":0.12,"label":"Brust Mitte"},"chest_right":{"x":0.145,"y":0.24,"width":0.085,"height":0.085,"label":"Brust rechts"},"sleeve_left":{"x":0.2,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel links"},"sleeve_right":{"x":0.7,"y":0.79,"width":0.1,"height":0.1,"label":"Ärmel rechts"},"neck_back":{"x":0.7,"y":0.14,"width":0.1,"height":0.06,"label":"Nacken"},"back_lower":{"x":0.64,"y":0.55,"width":0.22,"height":0.1,"label":"Rücken unten"}}',
     1
   );
 

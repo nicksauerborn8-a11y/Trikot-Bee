@@ -9,6 +9,7 @@ import type {
   LeaderboardEntryDTO,
   LoginInput,
   RegisterInput,
+  StartContestInput,
   SubmitToContestInput,
   TemplateDTO,
   UpdateContestInput,
@@ -272,6 +273,22 @@ export function useUpdateContestMutation() {
     onSuccess: (_data, variables) => {
       void qc.invalidateQueries({ queryKey: queryKeys.contests });
       void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(variables.id) });
+    },
+  });
+}
+
+export function useStartContestMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input?: StartContestInput }) =>
+      apiFetch<{ contest: ContestDTO }>(`/api/v1/contests/${id}/start`, {
+        method: 'POST',
+        body: JSON.stringify(input ?? {}),
+      }),
+    onSuccess: (_data, variables) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(variables.id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.leaderboard(variables.id) });
     },
   });
 }

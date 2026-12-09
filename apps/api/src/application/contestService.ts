@@ -6,6 +6,7 @@ import {
   type ContestSubmissionDTO,
   type CreateContestInput,
   type LeaderboardEntryDTO,
+  type StartContestInput,
   type SubmitToContestInput,
   type UpdateContestInput,
 } from '@trikot-bee/shared';
@@ -264,6 +265,105 @@ export async function updateContest(
     .where(eq(contestSubmissions.contestId, contestId));
 
   return toContestDTO(updated!, Number(countRow?.count ?? 0));
+}
+
+/**
+ * Manually starts an UPCOMING/CLOSED contest into SUBMISSION, or advances SUBMISSION into VOTING,
+ * while preserving the planned phase durations and strict timestamp ordering.
+ */
+export async function startContest(
+  db: AppDb,
+  contestId: string,
+  input: StartContestInput = {},
+  now: Date = new Date()
+): Promise<ContestDTO> {
+  const [existing] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!existing) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  const currentPhase = getContestPhase(
+    {
+      submissionStart: existing.submissionStart,
+      votingStart: existing.votingStart,
+      votingEnd: existing.votingEnd,
+    },
+    now
+  );
+
+  const minPhaseMs = 60 * 60 * 1000; // at least 1 hour
+  const defaultPhaseMs = 7 * 24 * 60 * 60 * 1000;
+  const origSubMs =
+    new Date(existing.votingStart).getTime() - new Date(existing.submissionStart).getTime();
+  const origVoteMs =
+    new Date(existing.votingEnd).getTime() - new Date(existing.votingStart).getTime();
+  const subDurationMs = Number.isFinite(origSubMs) && origSubMs >= minPhaseMs ? origSubMs : defaultPhaseMs;
+  const voteDurationMs = Number.isFinite(origVoteMs) && origVoteMs >= minPhaseMs ? origVoteMs : defaultPhaseMs;
+
+  const targetPhase: 'SUBMISSION' | 'VOTING' =
+    input.targetPhase ??
+    (currentPhase === 'UPCOMING' || currentPhase === 'CLOSED'
+      ? 'SUBMISSION'
+      : currentPhase === 'SUBMISSION'
+        ? 'VOTING'
+        : (() => {
+            throw new DomainError(
+              'CONTEST_ALREADY_VOTING',
+              409,
+              'Die Abstimmung für diesen Wettbewerb läuft bereits.'
+            );
+          })());
+
+  let submissionStart: string;
+  let votingStart: string;
+  let votingEnd: string;
+
+  if (targetPhase === 'SUBMISSION') {
+    if (currentPhase === 'SUBMISSION') {
+      throw new DomainError(
+        'CONTEST_ALREADY_ACTIVE',
+        409,
+        'Die Einreichungsphase für diesen Wettbewerb läuft bereits.'
+      );
+    }
+    const startMs = now.getTime() - 1000;
+    submissionStart = new Date(startMs).toISOString();
+    votingStart = new Date(startMs + subDurationMs).toISOString();
+    votingEnd = new Date(startMs + subDurationMs + voteDurationMs).toISOString();
+  } else {
+    if (currentPhase === 'VOTING') {
+      throw new DomainError(
+        'CONTEST_ALREADY_VOTING',
+        409,
+        'Die Abstimmung für diesen Wettbewerb läuft bereits.'
+      );
+    }
+    const voteStartMs = now.getTime() - 1000;
+    const existingSubMs = new Date(existing.submissionStart).getTime();
+    submissionStart = new Date(
+      Math.min(existingSubMs, voteStartMs - 60_000)
+    ).toISOString();
+    votingStart = new Date(voteStartMs).toISOString();
+    votingEnd = new Date(voteStartMs + voteDurationMs).toISOString();
+  }
+
+  const [updated] = await db
+    .update(contests)
+    .set({ submissionStart, votingStart, votingEnd })
+    .where(eq(contests.id, contestId))
+    .returning();
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(${contestSubmissions.id})` })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId));
+
+  return toContestDTO(updated!, Number(countRow?.count ?? 0), now);
 }
 
 export async function deleteContest(

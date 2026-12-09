@@ -3,6 +3,7 @@ import {
   Award,
   Check,
   Pencil,
+  Play,
   Plus,
   RotateCw,
   Send,
@@ -25,6 +26,7 @@ import {
   useCreateContestMutation,
   useDeleteContestMutation,
   useMyDesigns,
+  useStartContestMutation,
   useSubmitToContestMutation,
   useTemplates,
   useUpdateContestMutation,
@@ -141,6 +143,35 @@ function SubmissionCard({
   );
 }
 
+function getManualStartAction(phase: ContestPhase): {
+  label: string;
+  targetPhase: 'SUBMISSION' | 'VOTING';
+  accentClass: string;
+} | null {
+  if (phase === 'UPCOMING') {
+    return {
+      label: 'Jetzt starten',
+      targetPhase: 'SUBMISSION',
+      accentClass: 'bg-emerald-600 text-white hover:bg-emerald-700',
+    };
+  }
+  if (phase === 'SUBMISSION') {
+    return {
+      label: 'Voting starten',
+      targetPhase: 'VOTING',
+      accentClass: 'border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
+    };
+  }
+  if (phase === 'CLOSED') {
+    return {
+      label: 'Neu starten',
+      targetPhase: 'SUBMISSION',
+      accentClass: 'border border-hairline bg-white text-zinc-700 hover:border-ink hover:text-ink',
+    };
+  }
+  return null;
+}
+
 function ContestDetailView({
   contestId,
   canEdit,
@@ -169,6 +200,7 @@ function ContestDetailView({
   const myDesigns = useMyDesigns(Boolean(user) && submitModalOpen);
   const submitMutation = useSubmitToContestMutation(contestId);
   const voteMutation = useCastVoteMutation(contestId);
+  const startMutation = useStartContestMutation();
 
   if (detail.isLoading || !detail.data) {
     return (
@@ -242,6 +274,36 @@ function ContestDetailView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canEdit &&
+            (() => {
+              const startAction = getManualStartAction(contest.phase);
+              if (!startAction) return null;
+              return (
+                <button
+                  type="button"
+                  disabled={startMutation.isPending}
+                  onClick={async () => {
+                    try {
+                      await startMutation.mutateAsync({
+                        id: contest.id,
+                        input: { targetPhase: startAction.targetPhase },
+                      });
+                      setFeedback(
+                        startAction.targetPhase === 'VOTING'
+                          ? 'Abstimmung wurde manuell gestartet.'
+                          : 'Wettbewerb wurde manuell gestartet.'
+                      );
+                    } catch (err) {
+                      setFeedback((err as Error).message);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors disabled:opacity-50 ${startAction.accentClass}`}
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  {startAction.label}
+                </button>
+              );
+            })()}
           {canEdit && (
             <button
               type="button"
@@ -798,10 +860,12 @@ export function ContestsPage() {
   });
   const [deletingContest, setDeletingContest] = useState<ContestDTO | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [listFeedback, setListFeedback] = useState<string | null>(null);
 
   const contests = useContests();
   const templates = useTemplates();
   const deleteContest = useDeleteContestMutation();
+  const startContest = useStartContestMutation();
 
   const canEditContest = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
   const canDeleteContest = user?.role === 'ADMIN';
@@ -859,6 +923,19 @@ export function ContestsPage() {
             )}
           </div>
 
+          {listFeedback && (
+            <div className="mb-6 flex items-center justify-between rounded-md border border-hairline bg-surface px-4 py-2.5 text-xs text-ink">
+              <span>{listFeedback}</span>
+              <button
+                type="button"
+                onClick={() => setListFeedback(null)}
+                className="text-zinc-400 hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {contests.isLoading ? (
             <div className="space-y-3">
               {Array.from({ length: 3 }).map((_, i) => (
@@ -908,7 +985,38 @@ export function ContestsPage() {
                     </div>
 
                     {(canEditContest || canDeleteContest) && (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {canEditContest &&
+                          (() => {
+                            const startAction = getManualStartAction(contest.phase);
+                            if (!startAction) return null;
+                            return (
+                              <button
+                                type="button"
+                                disabled={startContest.isPending}
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  try {
+                                    await startContest.mutateAsync({
+                                      id: contest.id,
+                                      input: { targetPhase: startAction.targetPhase },
+                                    });
+                                    setListFeedback(
+                                      startAction.targetPhase === 'VOTING'
+                                        ? `Abstimmung für „${contest.title}“ gestartet.`
+                                        : `Wettbewerb „${contest.title}“ gestartet.`
+                                    );
+                                  } catch (err) {
+                                    setListFeedback((err as Error).message);
+                                  }
+                                }}
+                                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${startAction.accentClass}`}
+                              >
+                                <Play className="h-3 w-3" />
+                                {startAction.label}
+                              </button>
+                            );
+                          })()}
                         {canEditContest && (
                           <button
                             type="button"

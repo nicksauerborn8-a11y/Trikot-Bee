@@ -87,27 +87,29 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
 
   if (t <= shoulderSplit) {
     const u = t / shoulderSplit;
-    const y = yMin + u * (chestLineY - yMin);
+    // Subtle athletic drop-tail hem curve (front & back center dip ~1.2cm below side seam)
+    const hemDrop = -0.012 * (1 - u) * (1 - u) * (sinT * sinT);
+    const y = yMin + u * (chestLineY - yMin) + hemDrop;
 
-    // Athletic V-taper: subtle hip flare at hem -> contoured athletic waist -> broad upper chest/lats
+    // Athletic V-taper: natural hip fit at hem -> contoured waist -> broad upper chest/lats
     const rx =
-      0.362 -
-      0.03 * Math.sin(u * Math.PI * 0.92) +
+      0.356 -
+      0.026 * Math.sin(u * Math.PI * 0.91) +
       Math.pow(u, 1.35) * 0.028;
-    const rz = 0.186 + 0.03 * Math.sin(u * Math.PI * 0.95);
+    const rz = 0.184 + 0.03 * Math.sin(u * Math.PI * 0.95);
 
     const x = xSign * Math.pow(Math.abs(cosT), 0.88) * rx;
     // Bilateral pectoral fullness on upper front + subtle sternum hollow + scapulae/spine relief on back
     const pecEnvelope = sinT > 0 ? Math.pow(sinT, 1.7) * Math.sin(Math.pow(u, 0.85) * Math.PI) : 0;
     const sternumChannel = 1 - 0.12 * Math.cos(2 * (theta - Math.PI / 2));
-    const chestBulge = pecEnvelope * 0.032 * sternumChannel;
+    const chestBulge = pecEnvelope * 0.031 * sternumChannel;
     const backRelief =
       sinT < 0
         ? Math.pow(-sinT, 1.8) * Math.sin(u * Math.PI) * (0.012 - 0.008 * Math.pow(-sinT, 4))
         : 0;
     // Natural cloth drape creases hanging softly down from chest & underarm toward hem
     const drape =
-      Math.sin(theta * 7 + u * 2.8) * (1 - u) * 0.006 +
+      Math.sin(theta * 7 + u * 2.8) * (1 - u) * 0.0055 +
       Math.cos(theta * 3 - u * 4.0) * (1 - u * 0.7) * 0.003;
     const z = zSign * Math.pow(Math.abs(sinT), 0.9) * rz + chestBulge - backRelief + drape;
 
@@ -121,12 +123,12 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
   const chestRing = sampleTorsoPoint(shoulderSplit, theta, cut);
   const neckPoint = getNeckRimPoint(theta, cut);
 
-  // Anatomical cubic Bezier over broad deltoid/acromion (~18 deg collarbone slope) into neck rim
+  // Anatomical cubic Bezier over smooth deltoid/acromion (~18 deg collarbone slope) into neck rim
   const sideWeight = cosT * cosT;
-  const p1x = chestRing.x * 1.065;
-  const p2x = THREE.MathUtils.lerp(chestRing.x, neckPoint.x, 0.22);
-  const p1y = THREE.MathUtils.lerp(chestRing.y + 0.06, chestRing.y + 0.132, sideWeight);
-  const p2y = THREE.MathUtils.lerp(neckPoint.y - 0.015, neckPoint.y - 0.029, sideWeight);
+  const p1x = chestRing.x * 1.072;
+  const p2x = THREE.MathUtils.lerp(chestRing.x, neckPoint.x, 0.21);
+  const p1y = THREE.MathUtils.lerp(chestRing.y + 0.062, chestRing.y + 0.138, sideWeight);
+  const p2y = THREE.MathUtils.lerp(neckPoint.y - 0.014, neckPoint.y - 0.025, sideWeight);
 
   const x =
     oneMinusK ** 3 * chestRing.x +
@@ -200,6 +202,38 @@ function buildTorsoGeometry(cut: JerseyCut, radialSegs = 72, heightSegs = 48): T
   return addUv2(geo);
 }
 
+/**
+ * Computes exact outward surface normal on the torso shell via finite differences.
+ */
+function sampleTorsoNormal(t: number, theta: number, cut: JerseyCut): THREE.Vector3 {
+  const epsT = 0.004;
+  const epsA = 0.012;
+  const pT0 = sampleTorsoPoint(Math.max(0, t - epsT), theta, cut);
+  const pT1 = sampleTorsoPoint(Math.min(1, t + epsT), theta, cut);
+  const pA0 = sampleTorsoPoint(t, theta - epsA, cut);
+  const pA1 = sampleTorsoPoint(t, theta + epsA, cut);
+
+  const dT = pT1.sub(pT0);
+  const dA = pA1.sub(pA0);
+  // Outward normal: dA x dT points outward (verified: at front theta=PI/2, dA=(-1,0,0), dT=(0,1,0) -> dA x dT = (0,0,-1), so dT x dA = (0,0,+1))
+  return new THREE.Vector3().crossVectors(dT, dA).normalize();
+}
+
+/**
+ * Maps a sleeve circumferential angle theta to its exact anatomical armscye (armhole)
+ * coordinates on the torso shell so the sleeve grows seamlessly out of the torso shoulder.
+ */
+function getArmscyeTorsoCoords(
+  side: 'left' | 'right',
+  theta: number
+): { armT: number; armPhi: number } {
+  // theta = PI -> top shoulder/acromion (armT = 0.815), theta = 0 -> armpit (armT = 0.585)
+  const armT = 0.7 - 0.115 * Math.cos(theta);
+  const arcSpan = 0.7;
+  const armPhi = side === 'right' ? Math.sin(theta) * arcSpan : Math.PI - Math.sin(theta) * arcSpan;
+  return { armT, armPhi };
+}
+
 export function sampleSleevePoint(
   side: 'left' | 'right',
   cut: JerseyCut,
@@ -209,42 +243,50 @@ export function sampleSleevePoint(
   const isLong = cut === 'long-sleeve';
   const length = isLong ? 0.85 : 0.4;
   const dir = side === 'right' ? 1 : -1;
-  const shoulderX = dir * 0.305;
-  const shoulderY = 0.362;
 
+  // 1. Exact point on the torso's anatomical armscye curve so torso-to-sleeve has zero cliff or step
+  const { armT, armPhi } = getArmscyeTorsoCoords(side, theta);
+  const armscyePt = sampleTorsoPoint(armT, armPhi, cut);
+  const armscyeNorm = sampleTorsoNormal(armT, armPhi, cut);
+  // Tuck root 1.5mm inside torso at t=0 so seam is watertight, then rise smoothly flush onto outer surface
+  const rootLift = THREE.MathUtils.lerp(-0.0015, 0.003, Math.min(1, t / 0.12));
+  const pRoot = armscyePt.clone().addScaledVector(armscyeNorm, rootLift);
+
+  // 2. Contoured deltoid-to-cuff sleeve tube following a natural hanging arm curve
+  const shoulderX = dir * 0.312;
+  const shoulderY = 0.354;
   const angleDown = isLong
-    ? THREE.MathUtils.lerp(0.46, 1.24, Math.pow(t, 0.62))
-    : THREE.MathUtils.lerp(0.46, 1.08, Math.pow(t, 0.72));
+    ? THREE.MathUtils.lerp(0.32, 1.24, Math.pow(t, 0.72))
+    : THREE.MathUtils.lerp(0.32, 1.06, Math.pow(t, 0.76));
 
-  let rootEase = 1;
-  let deltoidZ = 0;
-  if (t < 0.22) {
-    const k = t / 0.22;
-    const smooth = k * k * (3 - 2 * k);
-    rootEase = THREE.MathUtils.lerp(0.93, 1, smooth);
-    deltoidZ = Math.sin(k * Math.PI) * 0.006;
-  }
-  const radiusY = THREE.MathUtils.lerp(0.114, isLong ? 0.074 : 0.096, Math.pow(t, 0.82)) * rootEase;
-  const radiusZ =
-    THREE.MathUtils.lerp(0.11, isLong ? 0.072 : 0.094, Math.pow(t, 0.82)) * rootEase + deltoidZ;
+  const taper = Math.pow(t, 0.8);
+  const deltoidRound =
+    Math.max(0, -Math.cos(theta)) * Math.sin(Math.min(1, t / 0.42) * Math.PI) * 0.007;
+  const radiusY = THREE.MathUtils.lerp(0.118, isLong ? 0.072 : 0.095, taper) + deltoidRound;
+  const radiusZ = THREE.MathUtils.lerp(0.122, isLong ? 0.07 : 0.093, taper);
 
   const bend = isLong ? Math.sin(t * Math.PI) * 0.028 : Math.sin(t * Math.PI) * 0.004;
   const cx = shoulderX + dir * Math.cos(angleDown) * (t * length);
   const cy = shoulderY - Math.sin(angleDown) * (t * length);
-  const cz = THREE.MathUtils.lerp(0.008, 0.005, t) + bend;
+  const cz = THREE.MathUtils.lerp(0.006, 0.005, t) + bend;
 
   const perp1X = dir * Math.sin(angleDown);
   const perp1Y = Math.cos(angleDown);
-  const underFold = Math.max(0, Math.cos(theta)) * Math.sin(t * Math.PI) * 0.003;
+  const underFold = Math.max(0, Math.cos(theta)) * Math.sin(t * Math.PI) * 0.004;
+  const clothRipple = Math.sin(theta * 3 + t * 5) * 0.0012 * t;
   const localU = -Math.cos(theta) * (radiusY - underFold);
-  const localV = Math.sin(theta) * radiusZ;
+  const localV = Math.sin(theta) * (radiusZ + clothRipple);
+  const pTube = new THREE.Vector3(cx + perp1X * localU, cy + perp1Y * localU, cz + localV);
 
-  return new THREE.Vector3(cx + perp1X * localU, cy + perp1Y * localU, cz + localV);
+  // 3. Smooth cubic blend from anatomical torso armscye (t=0) into hanging sleeve tube (t>=0.34)
+  const k = THREE.MathUtils.clamp(t / 0.34, 0, 1);
+  const blend = k * k * (3 - 2 * k);
+  return pRoot.lerp(pTube, blend);
 }
 
 /**
- * Builds a contoured sleeve whose armhole root sits cleanly inside the broad torso shoulder
- * so there is zero V-notch or gap from any viewing angle:
+ * Builds a contoured sleeve conformed directly onto the torso's anatomical armscye
+ * with exact torso-surface normal blending across the shoulder cap:
  * - Left sleeve:  u in [0.02, 0.48], v in [0.72, 0.96] (outer-top ridge at u = 0.25)
  * - Right sleeve: u in [0.52, 0.98], v in [0.72, 0.96] (outer-top ridge at u = 0.75)
  */
@@ -255,7 +297,7 @@ function buildSleeveGeometry(
   lengthSegs?: number
 ): THREE.BufferGeometry {
   const isLong = cut === 'long-sleeve';
-  const segsL = lengthSegs ?? (isLong ? 24 : 16);
+  const segsL = lengthSegs ?? (isLong ? 26 : 18);
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -298,6 +340,31 @@ function buildSleeveGeometry(
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+
+  // Blend sleeve root normals directly into the exact torso surface normal at the armscye
+  // so lighting glides continuously across clavicle -> shoulder -> deltoid -> sleeve
+  const norm = geo.getAttribute('normal') as THREE.BufferAttribute;
+  const currNorm = new THREE.Vector3();
+  const rootTorsoNormals = Array.from({ length: radialSegs + 1 }, (_, ir) => {
+    const theta = (ir / radialSegs) * Math.PI * 2;
+    const { armT, armPhi } = getArmscyeTorsoCoords(side, theta);
+    return sampleTorsoNormal(armT, armPhi, cut);
+  });
+
+  for (let il = 0; il <= segsL; il++) {
+    const t = il / segsL;
+    if (t >= 0.34) break;
+    const k = 1 - t / 0.34;
+    const w = k * k;
+    for (let ir = 0; ir <= radialSegs; ir++) {
+      const idx = il * (radialSegs + 1) + ir;
+      currNorm.set(norm.getX(idx), norm.getY(idx), norm.getZ(idx));
+      currNorm.lerp(rootTorsoNormals[ir]!, w).normalize();
+      norm.setXYZ(idx, currNorm.x, currNorm.y, currNorm.z);
+    }
+  }
+  norm.needsUpdate = true;
+
   return addUv2(geo);
 }
 

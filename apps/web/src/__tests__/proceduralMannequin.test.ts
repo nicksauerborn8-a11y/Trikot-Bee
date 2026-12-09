@@ -8,15 +8,18 @@ describe('buildMannequinGroup', () => {
     const outer = new THREE.MeshStandardMaterial({ side: THREE.FrontSide });
     const inner = new THREE.MeshStandardMaterial({ side: THREE.BackSide });
 
-    for (const style of ['dark', 'light'] as const) {
+    for (const style of ['natural', 'dark', 'light'] as const) {
       const jersey = buildProceduralJerseyGroup('v-neck', outer, inner);
       const mannequin = buildMannequinGroup('v-neck', style);
 
       for (const name of [
         'mannequin_head',
+        'mannequin_ears',
+        'mannequin_hair',
         'mannequin_neck',
         'mannequin_torso',
         'mannequin_hips',
+        'mannequin_legs',
         'mannequin_arm_left',
         'mannequin_arm_right',
       ]) {
@@ -29,8 +32,8 @@ describe('buildMannequinGroup', () => {
 
       const fullBox = new THREE.Box3().setFromObject(mannequin);
       expect(fullBox.max.y).toBeGreaterThan(0.84);
-      expect(fullBox.max.y).toBeLessThan(0.94);
-      expect(fullBox.min.y).toBeLessThan(-0.95);
+      expect(fullBox.max.y).toBeLessThan(0.96);
+      expect(fullBox.min.y).toBeLessThan(-0.98);
 
       // Mannequin torso core must remain strictly inside the jersey mid-chest envelope
       const jerseyTorso = jersey.getObjectByName('torso') as THREE.Mesh;
@@ -98,5 +101,59 @@ describe('buildMannequinGroup', () => {
 
     expect(topMaxAbsX).toBeLessThan(0.055);
     expect(baseMaxAbsX).toBeGreaterThan(0.14);
+  });
+
+  it('sculpts human facial contours (nose profile & chin), ears, hair, and realistic skin tone in natural mode', () => {
+    const mannequin = buildMannequinGroup('set-in', 'natural');
+    const head = mannequin.getObjectByName('mannequin_head') as THREE.Mesh;
+    const hair = mannequin.getObjectByName('mannequin_hair') as THREE.Mesh;
+    const ears = mannequin.getObjectByName('mannequin_ears') as THREE.Mesh;
+    const legs = mannequin.getObjectByName('mannequin_legs') as THREE.Mesh;
+
+    const headPos = head.geometry.getAttribute('position') as THREE.BufferAttribute;
+    // Nose bridge/tip projects slightly forward in +Z near face midline compared to eye socket region
+    let noseMaxZ = -Infinity;
+    let eyeSocketMinZ = Infinity;
+    for (let i = 0; i < headPos.count; i++) {
+      const x = headPos.getX(i);
+      const y = headPos.getY(i);
+      const z = headPos.getZ(i);
+      if (z > 0.08 && Math.abs(x) < 0.018 && y > 0.71 && y < 0.76) {
+        if (z > noseMaxZ) noseMaxZ = z;
+      }
+      if (z > 0.08 && Math.abs(x) > 0.025 && Math.abs(x) < 0.048 && y > 0.745 && y < 0.775) {
+        if (z < eyeSocketMinZ) eyeSocketMinZ = z;
+      }
+    }
+    expect(noseMaxZ).toBeGreaterThan(eyeSocketMinZ + 0.008);
+
+    // Hair sits cleanly on upper cranium; ears sit bilaterally outside temples; legs extend below shorts
+    const hairBox = new THREE.Box3().setFromObject(hair);
+    const headBox = new THREE.Box3().setFromObject(head);
+    const earsBox = new THREE.Box3().setFromObject(ears);
+    const legsBox = new THREE.Box3().setFromObject(legs);
+
+    expect(hairBox.max.y).toBeGreaterThanOrEqual(headBox.max.y - 0.005);
+    expect(earsBox.max.x).toBeGreaterThan(0.095);
+    expect(earsBox.min.x).toBeLessThan(-0.095);
+    expect(legsBox.min.y).toBeLessThan(-0.98);
+
+    // Thigh normals must face strictly outward (not inverted)
+    const legPos = legs.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const legNorm = legs.geometry.getAttribute('normal') as THREE.BufferAttribute;
+    let outwardDotSum = 0;
+    for (let i = 0; i < legPos.count; i++) {
+      const lx = legPos.getX(i);
+      const cx = lx >= 0 ? 0.159 : -0.159;
+      outwardDotSum += (lx - cx) * legNorm.getX(i) + legPos.getZ(i) * legNorm.getZ(i);
+    }
+    expect(outwardDotSum / legPos.count).toBeGreaterThan(0.04);
+
+    // Natural skin material is warm human skin tone (R > G > B), distinct from dark hair
+    const skinColor = (head.material as THREE.MeshStandardMaterial).color;
+    const hairColor = (hair.material as THREE.MeshStandardMaterial).color;
+    expect(skinColor.r).toBeGreaterThan(skinColor.g);
+    expect(skinColor.g).toBeGreaterThan(skinColor.b);
+    expect(hairColor.r).toBeLessThan(skinColor.r * 0.5);
   });
 });

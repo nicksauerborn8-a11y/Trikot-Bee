@@ -19,10 +19,15 @@ import {
   disposeSceneResources,
 } from './proceduralJersey';
 import { buildMannequinGroup, type MannequinStyle } from './proceduralMannequin';
+import {
+  createStudioBackgroundTexture,
+  getStudioBackgroundPreset,
+  type StudioBackgroundId,
+} from './studioBackgrounds';
 import { UvCanvasManager } from './uvCanvasManager';
 
 export type CameraViewPreset = 'front' | 'back' | 'three-quarter';
-export type { MannequinStyle };
+export type { MannequinStyle, StudioBackgroundId };
 
 export interface ThreeJerseyViewportHandle {
   setCameraView: (view: CameraViewPreset) => void;
@@ -37,6 +42,7 @@ interface JerseySceneProps {
   uvZones?: UvZones;
   meshUrl?: string | null;
   mannequinMode: MannequinStyle;
+  background: StudioBackgroundId;
   sceneApiRef: React.MutableRefObject<ThreeJerseyViewportHandle | null>;
   onUserOrbitStart?: () => void;
 }
@@ -70,6 +76,7 @@ function JerseyScene({
   uvZones,
   meshUrl,
   mannequinMode,
+  background,
   sceneApiRef,
   onUserOrbitStart,
 }: JerseySceneProps) {
@@ -78,6 +85,18 @@ function JerseyScene({
   const groupContainerRef = useRef<THREE.Group | null>(null);
   const prevMannequinRef = useRef(mannequinMode !== 'none');
   const [loadedGltf, setLoadedGltf] = useState<THREE.Group | null>(null);
+
+  const bgPreset = useMemo(() => getStudioBackgroundPreset(background), [background]);
+  const bgTexture = useMemo(() => createStudioBackgroundTexture(background), [background]);
+
+  // Bind and dispose studio background texture cleanly (zero VRAM leaks)
+  useEffect(() => {
+    scene.background = bgTexture;
+    return () => {
+      scene.background = null;
+      bgTexture.dispose();
+    };
+  }, [scene, bgTexture]);
 
   // Persistent single UvCanvasManager & PBR maps per editor session (zero VRAM leaks)
   const uvManager = useMemo(() => new UvCanvasManager(), []);
@@ -330,18 +349,30 @@ function JerseyScene({
 
   return (
     <>
-      <color attach="background" args={['#FAFAFA']} />
-      <ambientLight intensity={0.45} />
-      <hemisphereLight args={['#FFFFFF', '#D4D4D8', 0.48]} />
+      <ambientLight intensity={bgPreset.lighting.ambientIntensity} />
+      <hemisphereLight
+        args={[
+          bgPreset.lighting.hemiSky,
+          bgPreset.lighting.hemiGround,
+          bgPreset.lighting.hemiIntensity,
+        ]}
+      />
       <directionalLight
         position={[3, 4.5, 4]}
-        intensity={1.1}
+        color={bgPreset.lighting.keyColor}
+        intensity={bgPreset.lighting.keyIntensity}
         castShadow
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.016}
       />
-      <directionalLight position={[-3.5, 2.5, -3.5]} intensity={0.7} />
-      <directionalLight position={[0, -2, 2]} intensity={0.25} />
+      <directionalLight
+        position={[-3.5, 2.5, -3.5]}
+        color={bgPreset.lighting.rimColor}
+        intensity={bgPreset.lighting.rimIntensity}
+      />
+      <directionalLight position={[0, -2, 2]} intensity={bgPreset.lighting.fillIntensity} />
 
       <group ref={groupContainerRef} position={[0, 0.05, 0]}>
         {loadedGltf ? (
@@ -356,8 +387,9 @@ function JerseyScene({
       </group>
 
       <ContactShadows
-        position={[0, hasMannequin ? -1.08 : -0.78, 0]}
-        opacity={0.22}
+        position={[0, hasMannequin ? -1.1 : -0.78, 0]}
+        color={bgPreset.shadowColor}
+        opacity={bgPreset.shadowOpacity}
         scale={3.6}
         blur={2.4}
         far={2}
@@ -383,6 +415,7 @@ export interface ThreeJerseyViewportProps {
   uvZones?: UvZones;
   meshUrl?: string | null;
   mannequinMode?: MannequinStyle;
+  background?: StudioBackgroundId;
   className?: string;
   onUserOrbitStart?: () => void;
 }
@@ -391,7 +424,15 @@ export const ThreeJerseyViewport = forwardRef<
   ThreeJerseyViewportHandle,
   ThreeJerseyViewportProps
 >(function ThreeJerseyViewport(
-  { config, uvZones, meshUrl, mannequinMode = 'none', className, onUserOrbitStart },
+  {
+    config,
+    uvZones,
+    meshUrl,
+    mannequinMode = 'none',
+    background = 'studio-light',
+    className,
+    onUserOrbitStart,
+  },
   ref
 ) {
   const sceneApiRef = useRef<ThreeJerseyViewportHandle | null>(null);
@@ -424,6 +465,7 @@ export const ThreeJerseyViewport = forwardRef<
           uvZones={uvZones}
           meshUrl={meshUrl}
           mannequinMode={mannequinMode}
+          background={background}
           sceneApiRef={sceneApiRef}
           onUserOrbitStart={onUserOrbitStart}
         />

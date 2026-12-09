@@ -1074,4 +1074,151 @@ describe('API Integration (Hono + D1 + R2)', () => {
     expect(r2Store.size).toBe(2);
     expect(Array.from(r2Store.keys()).some((k) => k.startsWith(`contests/${contest.id}/`))).toBe(false);
   });
+
+  it('allows admin/moderator to manually start UPCOMING contests into SUBMISSION and advance SUBMISSION into VOTING via POST /start', async () => {
+    const { env, sqlite } = createTestEnv({ seed: true });
+    const app = createApp();
+
+    const loginAs = async (email: string, password: string) => {
+      const res = await app.request(
+        '/api/v1/auth/login',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        },
+        env
+      );
+      return extractCookies(res);
+    };
+
+    const adminCookies = await loginAs('admin@trikot-bee.local', 'Admin1234!');
+
+    await app.request(
+      '/api/v1/auth/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'starteruser',
+          email: 'starteruser@example.com',
+          password: 'Password123!',
+        }),
+      },
+      env
+    );
+    const userCookies = await loginAs('starteruser@example.com', 'Password123!');
+
+    const now = Date.now();
+    const day = 86_400_000;
+
+    // Create an UPCOMING contest (starts in 5 days)
+    const createRes = await app.request(
+      '/api/v1/contests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({
+          title: 'Manual Start Cup',
+          description: 'Admin starts this contest manually.',
+          submissionStart: new Date(now + 5 * day).toISOString(),
+          votingStart: new Date(now + 12 * day).toISOString(),
+          votingEnd: new Date(now + 19 * day).toISOString(),
+          maxVotesPerUser: 3,
+          allowSelfVote: false,
+        }),
+      },
+      env
+    );
+    expect(createRes.status).toBe(201);
+    const { contest } = (await createRes.json()) as {
+      contest: { id: string; phase: string };
+    };
+    expect(contest.phase).toBe('UPCOMING');
+
+    // Regular user cannot manually start contest -> 403
+    const forbiddenStart = await app.request(
+      `/api/v1/contests/${contest.id}/start`,
+      {
+        method: 'POST',
+        headers: { Cookie: cookieHeader(userCookies) },
+      },
+      env
+    );
+    expect(forbiddenStart.status).toBe(403);
+
+    // Admin manually starts UPCOMING contest -> immediately transitions to SUBMISSION
+    const startSubRes = await app.request(
+      `/api/v1/contests/${contest.id}/start`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ targetPhase: 'SUBMISSION' }),
+      },
+      env
+    );
+    expect(startSubRes.status).toBe(200);
+    const startedSub = (await startSubRes.json()) as {
+      contest: { phase: string; submissionStart: string; votingStart: string; votingEnd: string };
+    };
+    expect(startedSub.contest.phase).toBe('SUBMISSION');
+    expect(new Date(startedSub.contest.submissionStart).getTime()).toBeLessThan(
+      new Date(startedSub.contest.votingStart).getTime()
+    );
+    expect(new Date(startedSub.contest.votingStart).getTime()).toBeLessThan(
+      new Date(startedSub.contest.votingEnd).getTime()
+    );
+
+    // Admin manually starts VOTING phase directly from SUBMISSION
+    const startVoteRes = await app.request(
+      `/api/v1/contests/${contest.id}/start`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ targetPhase: 'VOTING' }),
+      },
+      env
+    );
+    expect(startVoteRes.status).toBe(200);
+    const startedVote = (await startVoteRes.json()) as {
+      contest: { phase: string; submissionStart: string; votingStart: string; votingEnd: string };
+    };
+    expect(startedVote.contest.phase).toBe('VOTING');
+    expect(new Date(startedVote.contest.submissionStart).getTime()).toBeLessThan(
+      new Date(startedVote.contest.votingStart).getTime()
+    );
+
+    // Calling /start again while already VOTING returns 409
+    const dupVoteStart = await app.request(
+      `/api/v1/contests/${contest.id}/start`,
+      {
+        method: 'POST',
+        headers: { Cookie: cookieHeader(adminCookies) },
+      },
+      env
+    );
+    expect(dupVoteStart.status).toBe(409);
+
+    // Mark contest CLOSED and verify admin can restart it into SUBMISSION
+    sqlite
+      .prepare('UPDATE contests SET submission_start = ?, voting_start = ?, voting_end = ? WHERE id = ?')
+      .run(
+        new Date(now - 10 * day).toISOString(),
+        new Date(now - 5 * day).toISOString(),
+        new Date(now - 1 * day).toISOString(),
+        contest.id
+      );
+
+    const restartRes = await app.request(
+      `/api/v1/contests/${contest.id}/start`,
+      {
+        method: 'POST',
+        headers: { Cookie: cookieHeader(adminCookies) },
+      },
+      env
+    );
+    expect(restartRes.status).toBe(200);
+    const restarted = (await restartRes.json()) as { contest: { phase: string } };
+    expect(restarted.contest.phase).toBe('SUBMISSION');
+  });
 });

@@ -2,6 +2,7 @@ import {
   Camera,
   Check,
   Globe,
+  Image as ImageIcon,
   Lock,
   Plus,
   Redo2,
@@ -34,6 +35,11 @@ import {
   useUserAssets,
 } from '../../api/hooks';
 import { processAssetImage } from '../../engine/backgroundRemoval';
+import {
+  STUDIO_BACKGROUNDS,
+  getStudioBackgroundPreset,
+  type StudioBackgroundId,
+} from '../../engine/studioBackgrounds';
 import {
   ThreeJerseyViewport,
   type CameraViewPreset,
@@ -197,6 +203,8 @@ export function EditorPage() {
   const [patternCategory, setPatternCategory] = useState<PatternCategory>('all');
   const [cameraView, setCameraView] = useState<CameraViewPreset | null>('front');
   const [mannequinMode, setMannequinMode] = useState<MannequinStyle>('none');
+  const [studioBackground, setStudioBackground] = useState<StudioBackgroundId>('studio-light');
+  const [bgMenuOpen, setBgMenuOpen] = useState(false);
   const [selectedZone, setSelectedZone] = useState<LogoZoneId>('chest_left');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isViewportDragging, setIsViewportDragging] = useState(false);
@@ -662,7 +670,11 @@ export function EditorPage() {
           uvZones={activeTemplate?.uvZones ?? DEFAULT_UV_ZONES}
           meshUrl={activeTemplate?.meshUrl}
           mannequinMode={mannequinMode}
-          onUserOrbitStart={() => setCameraView(null)}
+          background={studioBackground}
+          onUserOrbitStart={() => {
+            setCameraView(null);
+            setBgMenuOpen(false);
+          }}
         />
 
         {isViewportDragging && (
@@ -808,7 +820,7 @@ export function EditorPage() {
               <button
                 type="button"
                 onClick={() =>
-                  setMannequinMode((prev) => (prev === 'none' ? 'dark' : prev))
+                  setMannequinMode((prev) => (prev === 'none' ? 'natural' : prev))
                 }
                 className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   mannequinMode !== 'none'
@@ -820,6 +832,17 @@ export function EditorPage() {
               </button>
               {mannequinMode !== 'none' && (
                 <div className="ml-1 flex items-center gap-1 border-l border-hairline pl-1.5 pr-1">
+                  <button
+                    type="button"
+                    onClick={() => setMannequinMode('natural')}
+                    title="Mensch (Natürlich)"
+                    aria-label="Mannequin Natürlich"
+                    className={`h-4 w-4 rounded-full border bg-[#D9A686] transition-transform ${
+                      mannequinMode === 'natural'
+                        ? 'scale-110 border-ink ring-1 ring-ink/30'
+                        : 'border-zinc-300 opacity-75 hover:opacity-100'
+                    }`}
+                  />
                   <button
                     type="button"
                     onClick={() => setMannequinMode('dark')}
@@ -844,6 +867,57 @@ export function EditorPage() {
                   />
                 </div>
               )}
+            </div>
+
+            <div className="relative">
+              {bgMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Hintergrund wählen"
+                  className="absolute bottom-full right-0 z-30 mb-2 grid w-52 grid-cols-2 gap-1.5 rounded-xl border border-hairline bg-white/95 p-2 shadow-lg backdrop-blur-md"
+                >
+                  {STUDIO_BACKGROUNDS.map((bg) => {
+                    const active = studioBackground === bg.id;
+                    return (
+                      <button
+                        key={bg.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          setStudioBackground(bg.id);
+                          setBgMenuOpen(false);
+                        }}
+                        className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'border-ink bg-zinc-50 text-ink'
+                            : 'border-hairline text-zinc-600 hover:border-zinc-400 hover:text-ink'
+                        }`}
+                      >
+                        <span
+                          className="h-4 w-4 shrink-0 rounded-full border border-black/15"
+                          style={{ background: bg.swatch }}
+                        />
+                        <span className="truncate">{bg.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setBgMenuOpen((o) => !o)}
+                aria-expanded={bgMenuOpen}
+                aria-label="Hintergrund auswählen"
+                className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-white/95 px-3 py-1.5 text-[11px] font-medium text-ink backdrop-blur-sm transition-colors hover:border-zinc-400"
+              >
+                <span
+                  className="h-3 w-3 rounded-full border border-black/15"
+                  style={{ background: getStudioBackgroundPreset(studioBackground).swatch }}
+                />
+                <ImageIcon className="h-3 w-3 text-zinc-500" />
+                <span>Hintergrund</span>
+              </button>
             </div>
           </div>
         </div>

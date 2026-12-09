@@ -111,6 +111,11 @@ export const updateContestSchema = z
   .refine(hasValidContestDates, contestDateError);
 export type UpdateContestInput = z.infer<typeof updateContestSchema>;
 
+export const startContestSchema = z.object({
+  targetPhase: z.enum(['SUBMISSION', 'VOTING']).optional(),
+});
+export type StartContestInput = z.infer<typeof startContestSchema>;
+
 export const submitToContestSchema = z.object({
   designId: z.string().uuid(),
   title: z.string().trim().min(1).max(100).optional(),
