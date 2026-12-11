@@ -35,8 +35,8 @@ function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 function buildInsetTorsoGeometry(): THREE.BufferGeometry {
-  const segsR = 40;
-  const segsY = 26;
+  const segsR = 44;
+  const segsY = 28;
   const positions: number[] = [];
   const indices: number[] = [];
 
@@ -46,18 +46,20 @@ function buildInsetTorsoGeometry(): THREE.BufferGeometry {
     // Stay strictly inside outer jersey shell while supporting broad athletic chest & shoulder silhouette
     const shoulderEase = Math.pow(Math.max(0, (u - 0.68) / 0.32), 1.55);
     const rx =
-      (0.312 - 0.022 * Math.sin(u * Math.PI * 0.92) + Math.pow(u, 1.2) * 0.022) *
+      (0.296 - 0.022 * Math.sin(u * Math.PI * 0.92) + Math.pow(u, 1.2) * 0.02) *
       THREE.MathUtils.lerp(1, 0.48, shoulderEase);
     const rz =
-      (0.162 + 0.022 * Math.sin(u * Math.PI)) * THREE.MathUtils.lerp(1, 0.54, shoulderEase);
+      (0.148 + 0.018 * Math.sin(u * Math.PI)) * THREE.MathUtils.lerp(1, 0.54, shoulderEase);
 
     for (let ir = 0; ir <= segsR; ir++) {
       const theta = (ir / segsR) * Math.PI * 2;
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
-      const chestShape = sinT > 0 ? Math.pow(sinT, 1.5) * Math.sin(u * Math.PI) * 0.014 : 0;
+      const chestShape = sinT > 0 ? Math.pow(sinT, 1.5) * Math.sin(u * Math.PI) * 0.013 : 0;
+      // Mirror subtle lumbar curve so back torso never clips jersey lumbar contour
+      const backLumbar = sinT < 0 ? Math.pow(-sinT, 1.5) * Math.exp(-Math.pow((u - 0.36) / 0.2, 2)) * 0.012 : 0;
       const x = Math.sign(cosT) * Math.pow(Math.abs(cosT), 0.9) * rx;
-      const z = Math.sign(sinT) * Math.pow(Math.abs(sinT), 0.92) * rz + chestShape + u * 0.01;
+      const z = Math.sign(sinT) * Math.pow(Math.abs(sinT), 0.92) * rz + chestShape + backLumbar + u * 0.008;
       positions.push(x, y, z);
     }
   }
@@ -81,45 +83,54 @@ function buildInsetTorsoGeometry(): THREE.BufferGeometry {
 
 /**
  * Anatomical human neck with trapezius slope, clavicle ridges, suprasternal notch,
- * and subtle sternocleidomastoid contour tapering cleanly into the skull base.
+ * Adam's apple prominence, and defined sternocleidomastoid V-muscles tapering cleanly into the skull base.
  */
 function buildNeckGeometry(): THREE.BufferGeometry {
-  const segsR = 36;
-  const segsY = 22;
+  const segsR = 44;
+  const segsY = 28;
   const positions: number[] = [];
   const indices: number[] = [];
 
   for (let iy = 0; iy <= segsY; iy++) {
     const t = iy / segsY;
-    const y = THREE.MathUtils.lerp(0.41, 0.71, t);
-    const trapWeight = Math.pow(Math.max(0, 1 - t / 0.44), 1.95);
-    const skullTuck = Math.pow(Math.max(0, (t - 0.58) / 0.42), 1.38);
-    const rx = THREE.MathUtils.lerp(0.066, 0.194, trapWeight) * THREE.MathUtils.lerp(1, 0.55, skullTuck);
-    const rz = THREE.MathUtils.lerp(0.065, 0.104, trapWeight) * THREE.MathUtils.lerp(1, 0.55, skullTuck);
-    const cz = THREE.MathUtils.lerp(0.012, 0.022, t);
+    const y = THREE.MathUtils.lerp(0.41, 0.745, t);
+    // Muscular trapezius flare at base -> strong athletic mid-neck (~74% of head width) -> clean skull tuck
+    const trapWeight = Math.pow(Math.max(0, 1 - t / 0.42), 1.85);
+    const skullTuck = Math.pow(Math.max(0, (t - 0.68) / 0.32), 1.35);
+    const rx = THREE.MathUtils.lerp(0.086, 0.188, trapWeight) * THREE.MathUtils.lerp(1, 0.68, skullTuck);
+    const rz = THREE.MathUtils.lerp(0.082, 0.112, trapWeight) * THREE.MathUtils.lerp(1, 0.68, skullTuck);
+    // Slight posterior tuck under the jaw at the top so neck never protrudes beneath chin
+    const cz = THREE.MathUtils.lerp(0.012, 0.018, t) - skullTuck * 0.014;
 
     for (let ir = 0; ir <= segsR; ir++) {
       const theta = (ir / segsR) * Math.PI * 2;
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      // Subtle suprasternal hollow at front throat base + gentle sternocleidomastoid V-muscles
+      // Suprasternal notch (jugular hollow) at throat base + subtle Adam's apple higher up
       const throatHollow =
-        sinT > 0.5 ? -Math.exp(-Math.pow((t - 0.28) / 0.11, 2)) * Math.pow(sinT, 4) * 0.008 : 0;
+        sinT > 0.45 ? -Math.exp(-Math.pow((t - 0.24) / 0.095, 2)) * Math.pow(sinT, 4) * 0.0085 : 0;
+      const larynx =
+        sinT > 0.7 ? Math.exp(-Math.pow((t - 0.56) / 0.08, 2)) * Math.pow(sinT, 8) * 0.0038 : 0;
+      // Sternocleidomastoid V-muscles descending from mastoid behind ears to sternum
+      const scmTargetX = 0.22 + t * 0.4;
       const scmRidge =
-        sinT > 0.15
-          ? Math.exp(-Math.pow((Math.abs(cosT) - (0.35 + t * 0.25)) / 0.18, 2)) *
-            Math.sin(t * Math.PI) *
-            0.004
+        sinT > 0.1
+          ? Math.exp(-Math.pow((Math.abs(cosT) - scmTargetX) / 0.16, 2)) *
+            Math.sin(t * Math.PI * 0.9) *
+            0.0042
           : 0;
-      // Subtle collarbone (clavicle) relief visible inside crew/V/polo necklines
+      // Prominent collarbone (clavicle) relief visible inside crew/V/polo necklines
       const clavicleRidge =
-        sinT > 0.25 && Math.abs(cosT) > 0.2 && Math.abs(cosT) < 0.85
-          ? Math.exp(-Math.pow((t - 0.22) / 0.075, 2)) * 0.006
+        sinT > 0.2 && Math.abs(cosT) > 0.18 && Math.abs(cosT) < 0.88
+          ? Math.exp(-Math.pow((t - 0.18) / 0.065, 2)) * 0.0068
           : 0;
+      // Posterior nape tendon groove
+      const napeGroove =
+        sinT < -0.65 ? -Math.exp(-Math.pow(cosT / 0.22, 2)) * Math.sin(t * Math.PI) * 0.0032 : 0;
 
-      const x = cosT * (rx + scmRidge * 0.5);
-      const z = cz + sinT * (rz + clavicleRidge + scmRidge) + throatHollow;
+      const x = cosT * (rx + scmRidge * 0.45);
+      const z = cz + sinT * (rz + clavicleRidge + scmRidge * 0.8) + throatHollow + larynx - napeGroove;
       positions.push(x, y, z);
     }
   }
@@ -142,14 +153,14 @@ function buildNeckGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Sculpted anatomical human head with natural cranial proportions, brow ridge,
- * orbital eye sockets, nose bridge/tip, cheekbones, subtle lips, and defined jawline/chin.
+ * Sculpted anatomical human head with natural athletic proportions, clean brow arch, gentle eyelid planes,
+ * refined nose bridge, balanced lips, cheekbones, strong jawline, and natural rounded chin.
  */
 function buildSculptedHumanHeadGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.114, 48, 36);
+  const geo = new THREE.SphereGeometry(0.136, 64, 48);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
 
-  const headCenterY = 0.745;
+  const headCenterY = 0.788;
   const headCenterZ = 0.024;
 
   for (let i = 0; i < pos.count; i++) {
@@ -162,77 +173,121 @@ function buildSculptedHumanHeadGeometry(): THREE.BufferGeometry {
     const uy = y / len;
     const uz = z / len;
 
-    // Base human skull proportions: oval width, tall cranium, fuller occiput at back
+    // Balanced cranial vault, subtle temple narrowing, athletic strong jaw (never pinched/pointy)
     const lowerFace = Math.max(0, -uy);
-    const jawTaper = 1 - Math.pow(lowerFace, 1.35) * 0.28;
-    const templeNarrow = 1 - Math.exp(-Math.pow((uy - 0.25) / 0.35, 2)) * Math.pow(Math.abs(ux), 2) * 0.06;
-    const occiputBulge = uz < -0.1 ? Math.exp(-Math.pow((uy - 0.12) / 0.55, 2)) * (-uz) * 0.01 : 0;
+    const jawTaper = 1 - Math.pow(lowerFace, 1.48) * 0.22;
+    const templeNarrow = 1 - Math.exp(-Math.pow((uy - 0.25) / 0.34, 2)) * Math.pow(Math.abs(ux), 2) * 0.065;
+    const occiputBulge = uz < -0.1 ? Math.exp(-Math.pow((uy - 0.14) / 0.52, 2)) * (-uz) * 0.014 : 0;
+    // Defined masculine/athletic mandibular angle below ears
+    const jawAngle =
+      Math.exp(-Math.pow((Math.abs(ux) - 0.68) / 0.18, 2)) *
+      Math.exp(-Math.pow((uy + 0.44) / 0.18, 2)) *
+      Math.exp(-Math.pow((uz - 0.16) / 0.38, 2)) *
+      0.0085;
 
-    let nx = x * 0.87 * jawTaper * templeNarrow;
-    let ny = y * 1.18 + headCenterY;
-    let nz = z * 0.99 - occiputBulge + headCenterZ;
+    let nx = x * 0.875 * jawTaper * templeNarrow + Math.sign(ux) * jawAngle;
+    let ny = y * 1.19 + headCenterY;
+    let nz = z * 0.995 - occiputBulge + headCenterZ;
 
-    if (uz > 0.2) {
-      const frontMask = Math.pow(Math.max(0, (uz - 0.2) / 0.8), 0.75);
+    if (uz > 0.18) {
+      const frontMask = Math.pow(Math.max(0, (uz - 0.18) / 0.82), 0.75);
 
-      // Brow ridge arch
+      // Supraorbital brow arch + glabella plane
       const brow =
-        Math.exp(-Math.pow((uy - 0.24) / 0.1, 2)) *
+        Math.exp(-Math.pow((uy - 0.23) / 0.09, 2)) *
         Math.exp(-Math.pow(ux / 0.58, 2)) *
-        0.0075;
+        (0.0082 - 0.0014 * Math.exp(-Math.pow(ux / 0.12, 2)));
 
-      // Bilateral eye socket / orbital hollows
+      // Softly recessed orbital eye sockets (refined fashion mannequin look, never harsh dark pits)
       const eyeSocket =
-        -Math.exp(-Math.pow((Math.abs(ux) - 0.32) / 0.14, 2)) *
-        Math.exp(-Math.pow((uy - 0.11) / 0.11, 2)) *
-        0.0095;
+        -Math.exp(-Math.pow((Math.abs(ux) - 0.3) / 0.14, 2)) *
+        Math.exp(-Math.pow((uy - 0.11) / 0.1, 2)) *
+        0.0082;
+      const upperLid =
+        Math.exp(-Math.pow((Math.abs(ux) - 0.3) / 0.095, 2)) *
+        Math.exp(-Math.pow((uy - 0.12) / 0.034, 2)) *
+        0.0032;
+      const lowerLid =
+        Math.exp(-Math.pow((Math.abs(ux) - 0.3) / 0.09, 2)) *
+        Math.exp(-Math.pow((uy - 0.068) / 0.026, 2)) *
+        0.0018;
 
-      // Sculpted nose bridge & soft tip
+      // Refined straight nose bridge, nasal tip, alae (wings) & subtle underside shadow
       const noseBridge =
-        Math.exp(-Math.pow(ux / 0.115, 2)) *
-        Math.exp(-Math.pow((uy + 0.02) / 0.21, 2)) *
-        0.011;
+        Math.exp(-Math.pow(ux / 0.1, 2)) *
+        Math.exp(-Math.pow((uy + 0.015) / 0.21, 2)) *
+        0.0135;
       const noseTip =
-        Math.exp(-Math.pow(ux / 0.12, 2)) *
-        Math.exp(-Math.pow((uy + 0.13) / 0.095, 2)) *
-        0.0125;
+        Math.exp(-Math.pow(ux / 0.11, 2)) *
+        Math.exp(-Math.pow((uy + 0.135) / 0.085, 2)) *
+        0.015;
       const noseWings =
-        Math.exp(-Math.pow((Math.abs(ux) - 0.13) / 0.075, 2)) *
-        Math.exp(-Math.pow((uy + 0.16) / 0.07, 2)) *
-        0.0045;
+        Math.exp(-Math.pow((Math.abs(ux) - 0.13) / 0.065, 2)) *
+        Math.exp(-Math.pow((uy + 0.165) / 0.06, 2)) *
+        0.0052;
+      const nostrilRecess =
+        -Math.exp(-Math.pow((Math.abs(ux) - 0.075) / 0.034, 2)) *
+        Math.exp(-Math.pow((uy + 0.205) / 0.028, 2)) *
+        0.0036;
 
-      // Zygomatic cheekbones
+      // Natural zygomatic cheekbones & subtle soft cheek plane
       const cheek =
         Math.exp(-Math.pow((Math.abs(ux) - 0.48) / 0.2, 2)) *
-        Math.exp(-Math.pow((uy + 0.07) / 0.18, 2)) *
-        0.007;
+        Math.exp(-Math.pow((uy + 0.05) / 0.16, 2)) *
+        0.0072;
+      const buccalHollow =
+        -Math.exp(-Math.pow((Math.abs(ux) - 0.44) / 0.16, 2)) *
+        Math.exp(-Math.pow((uy + 0.3) / 0.14, 2)) *
+        0.0022;
 
-      // Subtle sculpted lips & labiomental groove
+      // Subtle sculpted lips & chin groove
+      const philtrum =
+        -Math.exp(-Math.pow(ux / 0.044, 2)) *
+        Math.exp(-Math.pow((uy + 0.265) / 0.045, 2)) *
+        0.0016;
       const upperLip =
-        Math.exp(-Math.pow(ux / 0.24, 2)) *
-        Math.exp(-Math.pow((uy + 0.34) / 0.055, 2)) *
-        0.0065;
+        Math.exp(-Math.pow(ux / 0.22, 2)) *
+        Math.exp(-Math.pow((uy + 0.34) / 0.046, 2)) *
+        (0.0068 - 0.0012 * Math.exp(-Math.pow(ux / 0.048, 2)));
+      const lipPart =
+        -Math.exp(-Math.pow(ux / 0.21, 2)) *
+        Math.exp(-Math.pow((uy + 0.39) / 0.02, 2)) *
+        0.0028;
       const lowerLip =
-        Math.exp(-Math.pow(ux / 0.21, 2)) *
-        Math.exp(-Math.pow((uy + 0.44) / 0.055, 2)) *
-        0.0055;
+        Math.exp(-Math.pow(ux / 0.195, 2)) *
+        Math.exp(-Math.pow((uy + 0.435) / 0.048, 2)) *
+        0.0064;
       const chinGroove =
         -Math.exp(-Math.pow(ux / 0.22, 2)) *
-        Math.exp(-Math.pow((uy + 0.54) / 0.06, 2)) *
-        0.004;
+        Math.exp(-Math.pow((uy + 0.535) / 0.058, 2)) *
+        0.0036;
 
-      // Defined athletic chin
+      // Balanced athletic chin
       const chin =
-        Math.exp(-Math.pow(ux / 0.26, 2)) *
-        Math.exp(-Math.pow((uy + 0.72) / 0.16, 2)) *
-        0.014;
+        Math.exp(-Math.pow(ux / 0.29, 2)) *
+        Math.exp(-Math.pow((uy + 0.71) / 0.16, 2)) *
+        0.0145;
 
       nz +=
-        (brow + eyeSocket + noseBridge + noseTip + noseWings + cheek + upperLip + lowerLip + chinGroove + chin) *
+        (brow +
+          eyeSocket +
+          upperLid +
+          lowerLid +
+          noseBridge +
+          noseTip +
+          noseWings +
+          nostrilRecess +
+          cheek +
+          buccalHollow +
+          philtrum +
+          upperLip +
+          lipPart +
+          lowerLip +
+          chinGroove +
+          chin) *
         frontMask;
-      // Subtle cheek/jawline side definition
-      nx += Math.sign(ux) * cheek * 0.45 * frontMask;
-      ny -= chin * 0.28 * frontMask;
+      nx += Math.sign(ux) * (cheek * 0.42 + buccalHollow * 0.25) * frontMask;
+      ny -= chin * 0.2 * frontMask;
     }
 
     pos.setXYZ(i, nx, ny, nz);
@@ -243,26 +298,30 @@ function buildSculptedHumanHeadGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Bilateral sculpted anatomical ears attached cleanly at the sides of the head.
+ * Bilateral sculpted anatomical ears with outer helix rim, inner concha recess, and tapered earlobes.
  */
 function buildEarsGeometry(): THREE.BufferGeometry {
   const buildEar = (dir: -1 | 1) => {
-    const ear = new THREE.SphereGeometry(0.022, 16, 14);
+    const ear = new THREE.SphereGeometry(0.025, 22, 18);
     const pos = ear.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
       const z = pos.getZ(i);
-      // Flatten into vertical auricle with gentle outward helix angle and lobe taper
-      const lobeTaper = y < 0 ? 1 + y * 9.5 : 1;
-      const ex = x * 0.42 + (z < 0 ? dir * Math.abs(z) * 0.24 : 0);
+      const rNorm = Math.hypot(y / 0.025, z / 0.025);
+      // Concha depression on outer lateral face + raised helix rim around edge
+      const isOuterFace = dir * x > 0;
+      const concha = isOuterFace ? -Math.exp(-Math.pow(rNorm / 0.55, 2)) * 0.0046 * dir : 0;
+      const helix = isOuterFace ? Math.exp(-Math.pow((rNorm - 0.85) / 0.18, 2)) * 0.003 * dir : 0;
+      const lobeTaper = y < 0 ? 1 + y * 8.2 : 1;
+      const ex = x * 0.4 + (z < 0 ? dir * Math.abs(z) * 0.26 : 0) + concha + helix;
       const ey = y * 1.48;
-      const ez = z * 0.78 * Math.max(0.65, lobeTaper);
+      const ez = z * 0.78 * Math.max(0.64, lobeTaper);
       pos.setXYZ(i, ex, ey, ez);
     }
-    ear.rotateY(dir * -0.22);
-    ear.rotateZ(dir * -0.1);
-    ear.translate(dir * 0.097, 0.735, 0.01);
+    ear.rotateY(dir * -0.24);
+    ear.rotateZ(dir * -0.09);
+    ear.translate(dir * 0.117, 0.778, 0.01);
     return ear;
   };
 
@@ -270,14 +329,15 @@ function buildEarsGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Modern short athletic sculpted hair cap following a realistic hairline, temples, and tapered nape.
+ * Modern sculpted athletic short-crop hair cap with natural curved hairline (no flat bowl-cut bangs),
+ * clean side-fade taper above the ears, and subtle bilateral eyebrows framing the supraorbital ridge.
  */
 function buildAthleticHairGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.118, 44, 32);
+  const geo = new THREE.SphereGeometry(0.14, 52, 36);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   const idx = geo.getIndex()!;
 
-  const headCenterY = 0.746;
+  const headCenterY = 0.79;
   const headCenterZ = 0.022;
 
   const keepVertex = new Uint8Array(pos.count);
@@ -291,32 +351,34 @@ function buildAthleticHairGeometry(): THREE.BufferGeometry {
     const uy = y / len;
     const uz = z / len;
 
-    // Realistic hairline threshold: natural forehead line, lower at temples & back nape
-    const foreheadCut = 0.34 + Math.pow(Math.abs(ux), 1.6) * 0.04;
-    const sideCut = 0.05 + Math.max(0, uz) * 0.24;
-    const backCut = -0.36;
+    // Natural athletic hairline: higher gently arched forehead + slight temple corners + clean nape fade
+    const foreheadCut = 0.42 + Math.pow(Math.abs(ux), 1.35) * 0.11;
+    const sideCut = 0.08 + Math.max(0, uz) * 0.3;
+    const backCut = -0.34;
 
     const frontWeight = Math.max(0, uz);
     const backWeight = Math.max(0, -uz);
     const minUy =
-      foreheadCut * Math.pow(frontWeight, 1.35) +
+      foreheadCut * Math.pow(frontWeight, 1.3) +
       sideCut * (1 - Math.abs(uz)) +
       backCut * Math.pow(backWeight, 1.25);
 
-    // Subtle sculpted volume on crown + slight organic wave texture, tapered neatly at temples/nape
-    const crownVolume =
-      Math.max(0, uy - 0.15) * 0.011 +
-      Math.sin(ux * 11 + uz * 7) * Math.max(0, uy - 0.2) * 0.0018;
+    // Swept athletic crop volume + soft directional texture + close taper along temples & nape
+    const crownMask = Math.max(0, uy - 0.22);
+    const frontQuiff = Math.max(0, uz) * Math.exp(-Math.pow((uy - 0.62) / 0.26, 2)) * 0.011;
+    const strandTexture =
+      (Math.sin(ux * 22 + uz * 9) * 0.0018 + Math.cos(ux * 36 - uz * 14) * 0.001) * crownMask;
+    const crownVolume = crownMask * 0.013 + frontQuiff + strandTexture;
     const edgeFeather = THREE.MathUtils.clamp((uy - minUy) / 0.18, 0, 1);
-    const shellOffset = THREE.MathUtils.lerp(-0.003, 0.0055 + crownVolume, edgeFeather);
+    const shellOffset = THREE.MathUtils.lerp(-0.0035, 0.0045 + crownVolume, edgeFeather);
 
-    const occiputBulge = uz < -0.1 ? Math.exp(-Math.pow((uy - 0.12) / 0.55, 2)) * (-uz) * 0.01 : 0;
-    const nx = (x * 0.885 + ux * shellOffset) * (1 - Math.max(0, -uy) * 0.16);
-    const ny = y * 1.19 + uy * shellOffset + headCenterY;
-    const nz = z * 1.0 - occiputBulge + uz * shellOffset + headCenterZ;
+    const occiputBulge = uz < -0.1 ? Math.exp(-Math.pow((uy - 0.14) / 0.52, 2)) * (-uz) * 0.014 : 0;
+    const nx = (x * 0.885 + ux * shellOffset) * (1 - Math.max(0, -uy) * 0.14);
+    const ny = y * 1.198 + uy * shellOffset + headCenterY;
+    const nz = z * 1.005 - occiputBulge + uz * shellOffset + headCenterZ;
 
     pos.setXYZ(i, nx, ny, nz);
-    keepVertex[i] = uy >= minUy - 0.04 ? 1 : 0;
+    keepVertex[i] = uy >= minUy - 0.03 ? 1 : 0;
   }
 
   const filteredIndices: number[] = [];
@@ -329,39 +391,55 @@ function buildAthleticHairGeometry(): THREE.BufferGeometry {
     }
   }
 
-  const hairGeo = new THREE.BufferGeometry();
-  hairGeo.setAttribute('position', pos.clone());
-  hairGeo.setIndex(filteredIndices);
-  hairGeo.computeVertexNormals();
+  const hairCap = new THREE.BufferGeometry();
+  hairCap.setAttribute('position', pos.clone());
+  hairCap.setIndex(filteredIndices);
   geo.dispose();
-  return hairGeo;
+
+  // Subtle sculpted athletic eyebrows hugging the supraorbital brow arch
+  const buildEyebrow = (dir: -1 | 1) => {
+    const browCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(dir * 0.013, 0.824, 0.155),
+      new THREE.Vector3(dir * 0.032, 0.829, 0.151),
+      new THREE.Vector3(dir * 0.052, 0.826, 0.139),
+      new THREE.Vector3(dir * 0.066, 0.82, 0.125),
+    ]);
+    const tube = new THREE.TubeGeometry(browCurve, 10, 0.0036, 6, false);
+    const bPos = tube.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < bPos.count; i++) {
+      bPos.setZ(i, bPos.getZ(i) - 0.0014);
+    }
+    return tube;
+  };
+
+  return mergeGeometries([hairCap, buildEyebrow(-1), buildEyebrow(1)]);
 }
 
 /**
- * Builds an anatomical human arm (deltoid, bicep/tricep, elbow, muscular forearm, tapered wrist)
- * seamlessly transitioning into a sculpted human hand with palm, relaxed fingers, and thumb.
+ * Builds an anatomical human arm (deltoid, bicep/tricep, elbow crease, muscular forearm, tapered wrist)
+ * seamlessly transitioning into a sculpted 5-finger human hand (palm, 4 relaxed articulated fingers, thumb).
  */
 function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean): THREE.BufferGeometry {
   const dir = side === 'right' ? 1 : -1;
   const curve = new THREE.CatmullRomCurve3(
     isLongSleeve
       ? [
-          new THREE.Vector3(dir * 0.304, 0.352, 0.008),
-          new THREE.Vector3(dir * 0.495, 0.135, 0.016),
-          new THREE.Vector3(dir * 0.578, -0.125, 0.032),
-          new THREE.Vector3(dir * 0.588, -0.495, 0.05),
+          new THREE.Vector3(dir * 0.296, 0.348, 0.008),
+          new THREE.Vector3(dir * 0.478, 0.13, 0.016),
+          new THREE.Vector3(dir * 0.556, -0.14, 0.032),
+          new THREE.Vector3(dir * 0.562, -0.515, 0.05),
         ]
       : [
-          new THREE.Vector3(dir * 0.304, 0.352, 0.008),
-          new THREE.Vector3(dir * 0.445, 0.245, 0.008),
-          new THREE.Vector3(dir * 0.522, 0.055, 0.014),
-          new THREE.Vector3(dir * 0.528, -0.205, 0.034),
-          new THREE.Vector3(dir * 0.492, -0.45, 0.058),
+          new THREE.Vector3(dir * 0.296, 0.348, 0.008),
+          new THREE.Vector3(dir * 0.422, 0.232, 0.008),
+          new THREE.Vector3(dir * 0.486, 0.035, 0.016),
+          new THREE.Vector3(dir * 0.486, -0.225, 0.036),
+          new THREE.Vector3(dir * 0.452, -0.485, 0.058),
         ]
   );
 
-  const lengthSegs = 32;
-  const radialSegs = 20;
+  const lengthSegs = 36;
+  const radialSegs = 22;
   const positions: number[] = [];
   const indices: number[] = [];
 
@@ -372,35 +450,37 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
     const up = new THREE.Vector3(-dir * tangent.y, dir * tangent.x, 0).normalize();
     const bi = new THREE.Vector3().crossVectors(tangent, up).normalize();
 
-    // Anatomical arm muscle contour: deltoid -> bicep/tricep -> elbow -> forearm -> tapered wrist -> sculpted palm/fingers
+    // Anatomical arm muscle contour -> tapered wrist -> sculpted metacarpal palm (ends at knuckles t=1)
     let rx: number;
     let rz: number;
-    if (t < 0.82) {
-      const armT = t / 0.82;
-      const baseR = THREE.MathUtils.lerp(0.082, isLongSleeve ? 0.043 : 0.042, Math.pow(armT, 0.88));
-      const bicep = Math.exp(-Math.pow((armT - 0.32) / 0.18, 2)) * 0.009;
-      const elbow = -Math.exp(-Math.pow((armT - 0.56) / 0.08, 2)) * 0.004;
-      const forearm = Math.exp(-Math.pow((armT - 0.69) / 0.13, 2)) * 0.0065;
-      rx = baseR + bicep * 0.7 + elbow + forearm * 0.85;
-      rz = baseR + bicep * 1.15 + elbow + forearm * 0.95;
+    if (t < 0.86) {
+      const armT = t / 0.86;
+      const baseR = THREE.MathUtils.lerp(0.084, isLongSleeve ? 0.043 : 0.043, Math.pow(armT, 0.86));
+      const deltoid = Math.exp(-Math.pow((armT - 0.1) / 0.12, 2)) * 0.007;
+      const bicep = Math.exp(-Math.pow((armT - 0.33) / 0.17, 2)) * 0.011;
+      const elbow = -Math.exp(-Math.pow((armT - 0.56) / 0.075, 2)) * 0.0042;
+      const forearm = Math.exp(-Math.pow((armT - 0.69) / 0.13, 2)) * 0.0088;
+      const wristPinch = -Math.exp(-Math.pow((armT - 0.96) / 0.07, 2)) * 0.004;
+      rx = baseR + deltoid + bicep * 0.72 + elbow + forearm * 0.9 + wristPinch;
+      rz = baseR + deltoid * 0.9 + bicep * 1.18 + elbow + forearm * 1.0 + wristPinch * 0.4;
     } else {
-      // Sculpted human hand (palm flare across knuckles -> slender tapering closed fingers)
-      const handT = (t - 0.82) / 0.18;
-      const palmWidth = Math.sin(Math.min(1, handT * 1.35) * Math.PI * 0.85);
-      const fingerTaper = handT > 0.48 ? Math.pow((handT - 0.48) / 0.52, 1.35) : 0;
-      // Hand blade lies roughly parallel to thigh (thin in lateral `up` axis, wider front-to-back `bi`)
-      rx = THREE.MathUtils.lerp(0.032, 0.017, Math.pow(handT, 0.7)) * (1 - fingerTaper * 0.52);
-      rz = (0.041 + palmWidth * 0.014) * (1 - fingerTaper * 0.46);
+      // Sculpted palm expanding cleanly across the metacarpals to the knuckle bridge
+      const palmT = (t - 0.86) / 0.14;
+      const knuckleFlare = Math.sin(palmT * Math.PI * 0.68);
+      rx = THREE.MathUtils.lerp(0.032, 0.0195, Math.pow(palmT, 0.75));
+      rz = THREE.MathUtils.lerp(0.039, 0.052, knuckleFlare);
     }
 
     for (let ir = 0; ir <= radialSegs; ir++) {
       const phi = (ir / radialSegs) * Math.PI * 2;
       const cosP = Math.cos(phi);
       const sinP = Math.sin(phi);
+      // Slight anterior bicep/brachioradialis definition + dorsal tricep flatness
+      const muscleShift = t < 0.86 && sinP > 0 ? Math.sin(t * Math.PI * 1.1) * 0.003 * sinP : 0;
       positions.push(
-        center.x + up.x * cosP * rx + bi.x * sinP * rz,
-        center.y + up.y * cosP * rx + bi.y * sinP * rz,
-        center.z + up.z * cosP * rx + bi.z * sinP * rz
+        center.x + up.x * cosP * rx + bi.x * (sinP * rz + muscleShift),
+        center.y + up.y * cosP * rx + bi.y * (sinP * rz + muscleShift),
+        center.z + up.z * cosP * rx + bi.z * (sinP * rz + muscleShift)
       );
     }
   }
@@ -415,21 +495,18 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
     }
   }
 
-  // Smooth fingertip cap
-  const tipCenter = curve.getPoint(1);
-  const tipTangent = curve.getTangent(1).normalize();
-  const capUp = new THREE.Vector3(-dir * tipTangent.y, dir * tipTangent.x, 0).normalize();
-  const capBi = new THREE.Vector3().crossVectors(tipTangent, capUp).normalize();
-  const capRx = 0.009;
-  const capRz = 0.025;
-  const capRings = 4;
+  // Smooth rounded knuckle bridge cap sealing the palm cleanly behind the 4 articulated fingers
+  const palmTip = curve.getPoint(1);
+  const palmDir = curve.getTangent(1).normalize();
+  const palmOut = new THREE.Vector3(-dir * palmDir.y, dir * palmDir.x, 0).normalize();
+  const palmFwd = new THREE.Vector3().crossVectors(palmDir, palmOut).normalize();
 
+  const capRings = 3;
   for (let cStep = 1; cStep <= capRings; cStep++) {
-    const angle = (cStep / capRings) * (Math.PI * 0.49);
+    const angle = (cStep / capRings) * (Math.PI * 0.48);
     const scale = Math.cos(angle);
-    const forward = 0.022 * Math.sin(angle);
-    const ringCenter = tipCenter.clone().addScaledVector(tipTangent, forward);
-
+    const forward = 0.01 * Math.sin(angle);
+    const ringCenter = palmTip.clone().addScaledVector(palmDir, forward);
     const prevRingStart = (lengthSegs + cStep - 1) * (radialSegs + 1);
     const currRingStart = (lengthSegs + cStep) * (radialSegs + 1);
 
@@ -438,12 +515,11 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
       const cosP = Math.cos(phi);
       const sinP = Math.sin(phi);
       positions.push(
-        ringCenter.x + capUp.x * cosP * capRx * scale + capBi.x * sinP * capRz * scale,
-        ringCenter.y + capUp.y * cosP * capRx * scale + capBi.y * sinP * capRz * scale,
-        ringCenter.z + capUp.z * cosP * capRx * scale + capBi.z * sinP * capRz * scale
+        ringCenter.x + palmOut.x * cosP * 0.0185 * scale + palmFwd.x * sinP * 0.048 * scale,
+        ringCenter.y + palmOut.y * cosP * 0.0185 * scale + palmFwd.y * sinP * 0.048 * scale,
+        ringCenter.z + palmOut.z * cosP * 0.0185 * scale + palmFwd.z * sinP * 0.048 * scale
       );
     }
-
     for (let ir = 0; ir < radialSegs; ir++) {
       const a = prevRingStart + ir;
       const b = a + 1;
@@ -457,64 +533,246 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
   armGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   armGeo.setIndex(indices);
 
-  // Add sculpted thumb angled forward-inward on anterior edge of palm
-  const wristPt = curve.getPoint(0.86);
-  const palmDir = curve.getTangent(0.9).normalize();
-  const thumbGeo = new THREE.CapsuleGeometry(0.011, 0.036, 6, 12);
-  thumbGeo.rotateX(0.45);
-  thumbGeo.rotateZ(dir * 0.25);
-  thumbGeo.translate(
-    wristPt.x - dir * 0.012 + palmDir.x * 0.032,
-    wristPt.y + palmDir.y * 0.036,
-    wristPt.z + 0.036
-  );
+  // Build 4 individual relaxed articulated fingers (index, middle, ring, pinky) curving naturally inward
+  const fingerSpecs = [
+    { fwdOffset: 0.032, length: 0.068, radius: 0.0086, curl: 0.017, splay: 0.004 }, // Index
+    { fwdOffset: 0.011, length: 0.075, radius: 0.0088, curl: 0.021, splay: 0.001 }, // Middle
+    { fwdOffset: -0.011, length: 0.07, radius: 0.0083, curl: 0.024, splay: -0.002 }, // Ring
+    { fwdOffset: -0.032, length: 0.056, radius: 0.0074, curl: 0.026, splay: -0.006 }, // Pinky
+  ];
 
-  return mergeGeometries([armGeo, thumbGeo]);
+  const fingerParts: THREE.BufferGeometry[] = [armGeo];
+  const inward = palmOut.clone().multiplyScalar(-1); // points toward thigh/palm interior
+
+  for (const f of fingerSpecs) {
+    const p0 = palmTip
+      .clone()
+      .addScaledVector(palmFwd, f.fwdOffset)
+      .addScaledVector(palmDir, -0.005);
+    const p1 = p0
+      .clone()
+      .addScaledVector(palmDir, f.length * 0.44)
+      .addScaledVector(inward, f.curl * 0.35)
+      .addScaledVector(palmFwd, f.splay * 0.5);
+    const p2 = p0
+      .clone()
+      .addScaledVector(palmDir, f.length * 0.78)
+      .addScaledVector(inward, f.curl * 0.88)
+      .addScaledVector(palmFwd, f.splay);
+    const p3 = p0
+      .clone()
+      .addScaledVector(palmDir, f.length)
+      .addScaledVector(inward, f.curl * 1.45)
+      .addScaledVector(palmFwd, f.splay * 1.1);
+
+    const fCurve = new THREE.CatmullRomCurve3([p0, p1, p2, p3]);
+    const fTube = new THREE.TubeGeometry(fCurve, 9, f.radius, 10, false);
+    // Taper distal phalanx toward fingertip cleanly
+    const fPos = fTube.getAttribute('position') as THREE.BufferAttribute;
+    const fRad = 11;
+    for (let seg = 0; seg <= 9; seg++) {
+      const st = seg / 9;
+      const cPt = fCurve.getPoint(st);
+      const scale = THREE.MathUtils.lerp(1.04, 0.72, Math.pow(st, 1.25));
+      for (let r = 0; r < fRad; r++) {
+        const vi = seg * fRad + r;
+        fPos.setXYZ(
+          vi,
+          cPt.x + (fPos.getX(vi) - cPt.x) * scale,
+          cPt.y + (fPos.getY(vi) - cPt.y) * scale,
+          cPt.z + (fPos.getZ(vi) - cPt.z) * scale
+        );
+      }
+    }
+    const tipBall = new THREE.SphereGeometry(f.radius * 0.72, 8, 6);
+    tipBall.translate(p3.x, p3.y, p3.z);
+    fingerParts.push(fTube, tipBall);
+  }
+
+  // Sculpted anatomical opposable thumb curving naturally forward-inward on anterior edge of palm
+  const wristPt = curve.getPoint(0.87);
+  const thumbCurve = new THREE.CatmullRomCurve3([
+    wristPt.clone().addScaledVector(palmFwd, 0.022).addScaledVector(inward, 0.004),
+    wristPt.clone().addScaledVector(palmDir, 0.028).addScaledVector(palmFwd, 0.044).addScaledVector(inward, 0.012),
+    wristPt.clone().addScaledVector(palmDir, 0.056).addScaledVector(palmFwd, 0.056).addScaledVector(inward, 0.022),
+    wristPt.clone().addScaledVector(palmDir, 0.08).addScaledVector(palmFwd, 0.054).addScaledVector(inward, 0.032),
+  ]);
+  const thumbTube = new THREE.TubeGeometry(thumbCurve, 9, 0.0102, 10, false);
+  const thumbTip = new THREE.SphereGeometry(0.0085, 8, 6);
+  const thumbEnd = thumbCurve.getPoint(1);
+  thumbTip.translate(thumbEnd.x, thumbEnd.y, thumbEnd.z);
+  fingerParts.push(thumbTube, thumbTip);
+
+  return mergeGeometries(fingerParts);
 }
 
 /**
- * Contoured athletic football shorts tucked cleanly inside the jersey hem Z-depth.
+ * Tailored athletic football shorts with smooth organic hip/glute contour, natural fabric folds,
+ * and stitched hem cuffs, tucked cleanly inside the jersey hem Z-depth.
  */
 function buildShortsPelvisGeometry(): THREE.BufferGeometry {
-  // Pelvis/waistband strictly inside jersey hem Z-depth so shorts never poke through
-  const waistGeo = new THREE.CylinderGeometry(0.298, 0.326, 0.2, 40, 6);
-  waistGeo.scale(1, 1, 0.5);
-  waistGeo.translate(0, -0.665, 0.004);
+  const parts: THREE.BufferGeometry[] = [];
 
-  const buildShortLeg = (dir: -1 | 1) => {
-    const leg = new THREE.CylinderGeometry(0.146, 0.132, 0.3, 32, 8);
-    leg.scale(1, 1, 0.92);
-    leg.translate(dir * 0.156, -0.825, 0.004);
-    return leg;
+  // 1. Contoured waist/hip saddle staying strictly inside jersey hem Z-depth (zero poke-through)
+  const buildHipSaddle = () => {
+    const segsR = 48;
+    const segsY = 14;
+    const positions: number[] = [];
+    const indices: number[] = [];
+
+    for (let iy = 0; iy <= segsY; iy++) {
+      const t = iy / segsY; // 0 = tucked waistband (y=-0.565), 1 = lower pelvis/crotch seam (y=-0.77)
+      const y = THREE.MathUtils.lerp(-0.565, -0.77, t);
+      const rx = THREE.MathUtils.lerp(0.295, 0.33, Math.pow(t, 0.75));
+      const rz = THREE.MathUtils.lerp(0.148, 0.168, Math.pow(t, 0.7));
+
+      for (let ir = 0; ir <= segsR; ir++) {
+        const theta = (ir / segsR) * Math.PI * 2;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        // Subtle anatomical glute fullness on back below jersey hem
+        const glute = sinT < 0 ? Math.pow(-sinT, 1.6) * Math.pow(t, 1.4) * 0.016 : 0;
+        const fold = Math.sin(theta * 6 + t * 2.4) * t * 0.0022;
+        const x = Math.sign(cosT) * Math.pow(Math.abs(cosT), 0.9) * (rx + fold);
+        const z = Math.sign(sinT) * Math.pow(Math.abs(sinT), 0.92) * rz - glute + 0.004;
+        positions.push(x, y, z);
+      }
+    }
+
+    for (let iy = 0; iy < segsY; iy++) {
+      for (let ir = 0; ir < segsR; ir++) {
+        const a = iy * (segsR + 1) + ir;
+        const b = a + 1;
+        const c = a + (segsR + 1);
+        const d = c + 1;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setIndex(indices);
+    return g;
   };
 
-  return mergeGeometries([waistGeo, buildShortLeg(-1), buildShortLeg(1)]);
+  // 2. Contoured draped athletic short legs with subtle fabric pleats and tailored hem lip
+  const buildShortLeg = (dir: -1 | 1) => {
+    const segsR = 36;
+    const segsY = 16;
+    const positions: number[] = [];
+    const indices: number[] = [];
+
+    for (let iy = 0; iy <= segsY; iy++) {
+      const t = iy / segsY; // 0 = hip join (-0.675), 1 = shorts hem (-0.965)
+      const y = THREE.MathUtils.lerp(-0.675, -0.965, t);
+      const flare = Math.sin(t * Math.PI * 0.7) * 0.005;
+      const rx = THREE.MathUtils.lerp(0.15, 0.133, Math.pow(t, 0.85)) + flare;
+      const rz = THREE.MathUtils.lerp(0.144, 0.126, Math.pow(t, 0.85)) + flare;
+      const cx = dir * THREE.MathUtils.lerp(0.152, 0.16, t);
+      const cz = 0.004 - (1 - t) * 0.004;
+
+      for (let ir = 0; ir <= segsR; ir++) {
+        const theta = (ir / segsR) * Math.PI * 2;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        // Subtle cloth drape ripples & tiny outer-side athletic hem notch
+        const clothWave =
+          (Math.sin(theta * 5 + t * 3 + dir) * 0.0026 + Math.cos(theta * 3 - t * 2.2) * 0.0018) * t;
+        const outerNotch =
+          dir * cosT > 0.85 && t > 0.86 ? (t - 0.86) * 0.06 * Math.pow(dir * cosT, 3) : 0;
+        positions.push(
+          cx + cosT * (rx + clothWave),
+          y + outerNotch,
+          cz + sinT * (rz + clothWave)
+        );
+      }
+    }
+
+    for (let iy = 0; iy < segsY; iy++) {
+      for (let ir = 0; ir < segsR; ir++) {
+        const a = iy * (segsR + 1) + ir;
+        const b = a + 1;
+        const c = a + (segsR + 1);
+        const d = c + 1;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+
+    // Subtle dark inner hem lip so shorts look hollow/real fabric rather than solid blocks
+    const hemRingStart = segsY * (segsR + 1);
+    const innerRingStart = positions.length / 3;
+    for (let ir = 0; ir <= segsR; ir++) {
+      const idx0 = hemRingStart + ir;
+      const cx = dir * 0.16;
+      const px = positions[idx0 * 3]!;
+      const py = positions[idx0 * 3 + 1]!;
+      const pz = positions[idx0 * 3 + 2]!;
+      positions.push(
+        THREE.MathUtils.lerp(px, cx, 0.12),
+        py + 0.015,
+        THREE.MathUtils.lerp(pz, 0.004, 0.12)
+      );
+    }
+    for (let ir = 0; ir < segsR; ir++) {
+      const a = hemRingStart + ir;
+      const b = a + 1;
+      const c = innerRingStart + ir;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setIndex(indices);
+    return g;
+  };
+
+  parts.push(buildHipSaddle(), buildShortLeg(-1), buildShortLeg(1));
+  return mergeGeometries(parts);
 }
 
 /**
- * Sculpted anatomical human thighs emerging cleanly beneath the athletic shorts hem.
+ * Sculpted anatomical human thighs with quadriceps (rectus femoris, vastus lateralis/medialis)
+ * and hamstring contours emerging cleanly beneath the athletic shorts hem.
  */
 function buildThighsGeometry(): THREE.BufferGeometry {
   const buildThigh = (dir: -1 | 1) => {
-    const segsR = 28;
-    const segsY = 14;
+    const segsR = 32;
+    const segsY = 18;
     const positions: number[] = [];
     const indices: number[] = [];
 
     for (let iy = 0; iy <= segsY; iy++) {
       const t = iy / segsY; // 0 = upper thigh inside shorts, 1 = lower thigh/upper knee
       const y = THREE.MathUtils.lerp(-0.84, -1.07, t);
-      const quadFullness = Math.sin(t * Math.PI * 0.85) * 0.008;
-      const rx = THREE.MathUtils.lerp(0.118, 0.088, Math.pow(t, 0.85)) + quadFullness * 0.6;
-      const rz = THREE.MathUtils.lerp(0.114, 0.086, Math.pow(t, 0.85)) + quadFullness;
+      const rx = THREE.MathUtils.lerp(0.118, 0.086, Math.pow(t, 0.85));
+      const rz = THREE.MathUtils.lerp(0.114, 0.085, Math.pow(t, 0.85));
       const cx = dir * THREE.MathUtils.lerp(0.156, 0.162, t);
-      const cz = 0.005 + quadFullness * 0.4;
+      const cz = 0.005;
 
       for (let ir = 0; ir <= segsR; ir++) {
         const theta = (ir / segsR) * Math.PI * 2;
         const cosT = Math.cos(theta);
         const sinT = Math.sin(theta);
-        positions.push(cx + cosT * rx, y, cz + sinT * rz);
+
+        // Rectus femoris (anterior sweep), vastus lateralis (outer curve), vastus medialis (inner teardrop near knee)
+        const rectus = sinT > 0.2 ? Math.pow(sinT, 2.2) * Math.sin(t * Math.PI * 0.88) * 0.01 : 0;
+        const vastusLat =
+          dir * cosT > 0.25
+            ? Math.pow(dir * cosT, 1.8) * Math.exp(-Math.pow((t - 0.42) / 0.32, 2)) * 0.0075
+            : 0;
+        const vastusMed =
+          dir * cosT < -0.15 && sinT > 0
+            ? Math.pow(-dir * cosT * sinT, 1.2) * Math.exp(-Math.pow((t - 0.78) / 0.2, 2)) * 0.007
+            : 0;
+        const hamstring =
+          sinT < -0.2 ? Math.pow(-sinT, 1.8) * Math.sin(t * Math.PI * 0.85) * 0.006 : 0;
+
+        positions.push(
+          cx + cosT * (rx + vastusLat + vastusMed),
+          y,
+          cz + sinT * (rz + rectus + hamstring)
+        );
       }
     }
 
@@ -559,47 +817,61 @@ export function buildMannequinGroup(
   const palette =
     style === 'natural'
       ? {
-          skin: '#D9A686',
-          skinRoughness: 0.62,
-          skinMetalness: 0.02,
-          hair: '#2B211B',
-          hairRoughness: 0.78,
-          shorts: '#181A20',
+          skin: '#D6A182',
+          skinSheen: '#F4C6AA',
+          skinRoughness: 0.58,
+          skinMetalness: 0.01,
+          hair: '#261D17',
+          hairRoughness: 0.72,
+          shorts: '#17191F',
         }
       : style === 'dark'
         ? {
             skin: '#25272E',
-            skinRoughness: 0.68,
-            skinMetalness: 0.06,
+            skinSheen: '#454A59',
+            skinRoughness: 0.64,
+            skinMetalness: 0.05,
             hair: '#14161B',
-            hairRoughness: 0.76,
-            shorts: '#111216',
+            hairRoughness: 0.72,
+            shorts: '#101115',
           }
         : {
             skin: '#E4E5EA',
-            skinRoughness: 0.68,
-            skinMetalness: 0.05,
+            skinSheen: '#FFFFFF',
+            skinRoughness: 0.64,
+            skinMetalness: 0.04,
             hair: '#C7C9D1',
-            hairRoughness: 0.74,
+            hairRoughness: 0.7,
             shorts: '#3F414A',
           };
 
-  const skinMat = new THREE.MeshStandardMaterial({
+  const skinMat = new THREE.MeshPhysicalMaterial({
     color: palette.skin,
     roughness: palette.skinRoughness,
     metalness: palette.skinMetalness,
+    sheen: style === 'natural' ? 0.28 : 0.16,
+    sheenRoughness: 0.72,
+    sheenColor: new THREE.Color(palette.skinSheen),
+    clearcoat: style === 'natural' ? 0.04 : 0.06,
+    clearcoatRoughness: 0.75,
   });
 
-  const hairMat = new THREE.MeshStandardMaterial({
+  const hairMat = new THREE.MeshPhysicalMaterial({
     color: palette.hair,
     roughness: palette.hairRoughness,
     metalness: 0.04,
+    sheen: 0.24,
+    sheenRoughness: 0.55,
+    sheenColor: new THREE.Color(style === 'natural' ? '#5C4436' : palette.skinSheen),
   });
 
-  const shortsMat = new THREE.MeshStandardMaterial({
+  const shortsMat = new THREE.MeshPhysicalMaterial({
     color: palette.shorts,
-    roughness: 0.86,
-    metalness: 0.02,
+    roughness: 0.88,
+    metalness: 0.01,
+    sheen: 0.2,
+    sheenRoughness: 0.82,
+    sheenColor: new THREE.Color('#4B5563'),
   });
 
   const addPart = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material) => {

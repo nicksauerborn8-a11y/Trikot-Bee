@@ -8,13 +8,43 @@ export interface ProceduralPbrMaps {
 }
 
 /**
- * Generates seamless procedural PBR maps for athletic jersey fabric:
- * - Normal map: micro-mesh knit weave + soft vertical drape folds + hem/shoulder stitch relief
- * - Roughness map: matte athletic polyester variation
- * - AO map: gentle natural occlusion in fabric folds and neckline
+ * Generates seamless procedural PBR maps for authentic athletic polyester jersey fabric:
+ * - Normal map: finite-difference tangent normals from interlaced micro-piqué knit + subtle diagonal weave + organic soft fabric micro-folds
+ * - Roughness map: calibrated matte athletic polyester with fiber-level sheen variation
+ * - AO map: subtle micro-pore and crease ambient occlusion
  */
 export function createFabricPbrMaps(size = 512): ProceduralPbrMaps {
-  // 1. Normal map canvas
+  const height = new Float32Array(size * size);
+
+  // Build tileable height field (interlaced athletic piqué knit + micro-pores + gentle warp/weft grain)
+  const knitFreq = 32; // integer frequency guarantees 100% seamless tiling
+  const twoPi = Math.PI * 2;
+
+  for (let y = 0; y < size; y++) {
+    const v = (y / size) * twoPi;
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * twoPi;
+      const cellX = u * knitFreq;
+      const cellY = v * knitFreq;
+
+      // Interlaced athletic jersey micro-piqué / honeycomb knit
+      const stitchA = Math.sin(cellX) * Math.cos(cellY);
+      const stitchB = Math.sin(cellX + Math.PI * 0.5) * Math.sin(cellY * 0.5);
+      // Breathable micro-pore dimples staggered in honeycomb rows
+      const porePhase = Math.cos(cellX * 0.5 + (Math.floor((y / size) * knitFreq) % 2) * Math.PI);
+      const pore = Math.max(0, porePhase * Math.cos(cellY * 0.5));
+      const microPore = -Math.pow(pore, 3) * 0.35;
+
+      // Subtle organic cloth tension micro-ripples (low frequency, strictly tileable)
+      const drape =
+        Math.sin(u * 3 + Math.sin(v * 2) * 0.45) * 0.22 +
+        Math.cos(u * 5 - v * 2) * 0.09 +
+        Math.sin(v * 3 + Math.cos(u * 2) * 0.35) * 0.1;
+
+      height[y * size + x] = stitchA * 0.32 + stitchB * 0.18 + microPore + drape;
+    }
+  }
+
   const normalCanvas = document.createElement('canvas');
   normalCanvas.width = size;
   normalCanvas.height = size;
@@ -22,7 +52,6 @@ export function createFabricPbrMaps(size = 512): ProceduralPbrMaps {
   const nImg = nCtx.createImageData(size, size);
   const nData = nImg.data;
 
-  // 2. Roughness map canvas
   const roughCanvas = document.createElement('canvas');
   roughCanvas.width = size;
   roughCanvas.height = size;
@@ -30,7 +59,6 @@ export function createFabricPbrMaps(size = 512): ProceduralPbrMaps {
   const rImg = rCtx.createImageData(size, size);
   const rData = rImg.data;
 
-  // 3. Ambient Occlusion canvas
   const aoCanvas = document.createElement('canvas');
   aoCanvas.width = size;
   aoCanvas.height = size;
@@ -38,43 +66,42 @@ export function createFabricPbrMaps(size = 512): ProceduralPbrMaps {
   const aImg = aCtx.createImageData(size, size);
   const aData = aImg.data;
 
+  const normalStrength = 1.85;
+
   for (let y = 0; y < size; y++) {
+    const yPrev = (y - 1 + size) % size;
+    const yNext = (y + 1) % size;
     for (let x = 0; x < size; x++) {
-      const idx = (y * size + x) * 4;
+      const xPrev = (x - 1 + size) % size;
+      const xNext = (x + 1) % size;
+      const i = y * size + x;
+      const idx = i * 4;
 
-      // Micro-mesh polyester weave (high frequency)
-      const u = (x / size) * Math.PI * 2;
-      const v = (y / size) * Math.PI * 2;
-      const weaveX = Math.sin(x * 1.15) * Math.cos(y * 1.15);
-      const weaveY = Math.cos(x * 1.15) * Math.sin(y * 1.15);
+      const h = height[i]!;
+      const dX = (height[y * size + xNext]! - height[y * size + xPrev]!) * normalStrength;
+      const dY = (height[yNext * size + x]! - height[yPrev * size + x]!) * normalStrength;
 
-      // Subtle low-frequency fabric drape folds
-      const foldX =
-        Math.sin(u * 3 + Math.sin(v * 2) * 0.4) * 0.14 +
-        Math.sin(u * 7 + v * 2) * 0.05;
-      const foldY = Math.cos(v * 4 + Math.sin(u * 2) * 0.3) * 0.06;
-
-      // Combine into tangent-space normal
-      const nx = (weaveX * 0.14 + foldX) * 0.5 + 0.5;
-      const ny = (weaveY * 0.14 + foldY) * 0.5 + 0.5;
-      const nz = 0.96;
+      const invLen = 1 / Math.hypot(-dX, -dY, 1);
+      const nx = (-dX * invLen) * 0.5 + 0.5;
+      const ny = (-dY * invLen) * 0.5 + 0.5;
+      const nz = invLen * 0.5 + 0.5;
 
       nData[idx] = Math.max(0, Math.min(255, Math.round(nx * 255)));
       nData[idx + 1] = Math.max(0, Math.min(255, Math.round(ny * 255)));
       nData[idx + 2] = Math.max(0, Math.min(255, Math.round(nz * 255)));
       nData[idx + 3] = 255;
 
-      // Roughness: mostly matte (200-235) with micro-weave variation
-      const roughVal = Math.round(212 + weaveX * 14 + foldX * 18);
-      const rClamped = Math.max(165, Math.min(248, roughVal));
+      // Roughness: yarn crowns slightly smoother (0.76), pores/creases rougher (0.95)
+      const roughVal = Math.round(218 - h * 26);
+      const rClamped = Math.max(175, Math.min(248, roughVal));
       rData[idx] = rClamped;
       rData[idx + 1] = rClamped;
       rData[idx + 2] = rClamped;
       rData[idx + 3] = 255;
 
-      // Ambient occlusion: subtle shadow inside mesh pores & folds
-      const aoVal = Math.round(238 - Math.abs(weaveX) * 14 - Math.abs(foldX) * 28);
-      const aClamped = Math.max(180, Math.min(255, aoVal));
+      // Ambient occlusion: crisp subtle darkening inside knit pores and micro-folds
+      const aoVal = Math.round(236 + h * 24);
+      const aClamped = Math.max(188, Math.min(255, aoVal));
       aData[idx] = aClamped;
       aData[idx + 1] = aClamped;
       aData[idx + 2] = aClamped;
@@ -96,9 +123,9 @@ export function createFabricPbrMaps(size = 512): ProceduralPbrMaps {
     return tex;
   };
 
-  const normalMap = configureMap(normalCanvas, 6);
-  const roughnessMap = configureMap(roughCanvas, 6);
-  const aoMap = configureMap(aoCanvas, 4);
+  const normalMap = configureMap(normalCanvas, 8);
+  const roughnessMap = configureMap(roughCanvas, 8);
+  const aoMap = configureMap(aoCanvas, 6);
 
   return {
     normalMap,

@@ -10,6 +10,7 @@ import {
   type ComponentRef,
 } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { DesignConfig, UvZones } from '@trikot-bee/shared';
 import { createFabricPbrMaps } from './pbrTextures';
@@ -20,6 +21,7 @@ import {
 } from './proceduralJersey';
 import { buildMannequinGroup, type MannequinStyle } from './proceduralMannequin';
 import {
+  applyBackgroundCoverTransform,
   createStudioBackgroundTexture,
   getStudioBackgroundPreset,
   type StudioBackgroundId,
@@ -80,38 +82,105 @@ function JerseyScene({
   sceneApiRef,
   onUserOrbitStart,
 }: JerseySceneProps) {
-  const { gl, scene, camera } = useThree();
+  const { gl, scene, camera, size } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
   const groupContainerRef = useRef<THREE.Group | null>(null);
   const prevMannequinRef = useRef(mannequinMode !== 'none');
+  const activeBgPhotoRef = useRef<{ texture: THREE.Texture; aspect: number } | null>(null);
   const [loadedGltf, setLoadedGltf] = useState<THREE.Group | null>(null);
 
   const bgPreset = useMemo(() => getStudioBackgroundPreset(background), [background]);
-  const bgTexture = useMemo(() => createStudioBackgroundTexture(background), [background]);
+  const fallbackBgTexture = useMemo(() => createStudioBackgroundTexture(background), [background]);
 
-  // Bind and dispose studio background texture cleanly (zero VRAM leaks)
+  // Built-in studio softbox IBL (zero network requests) so fabric sheen and skin contour shade naturally
   useEffect(() => {
-    scene.background = bgTexture;
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const roomEnv = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = envTarget.texture;
+    roomEnv.dispose();
+    pmrem.dispose();
     return () => {
-      scene.background = null;
-      bgTexture.dispose();
+      scene.environment = null;
+      envTarget.dispose();
     };
-  }, [scene, bgTexture]);
+  }, [gl, scene]);
+
+  useEffect(() => {
+    scene.environmentIntensity = bgPreset.envIntensity;
+  }, [scene, bgPreset.envIntensity]);
+
+  // Load real photographic background texture with instant fallback and clean VRAM disposal
+  useEffect(() => {
+    let cancelled = false;
+    let photoTexture: THREE.Texture | null = null;
+    scene.background = fallbackBgTexture;
+    activeBgPhotoRef.current = null;
+
+    const loader = new THREE.TextureLoader();
+    loader.load(
+      bgPreset.imageUrl,
+      (tex) => {
+        if (cancelled) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        const img = tex.image as { width?: number; height?: number } | undefined;
+        const imgAspect =
+          img && img.width && img.height ? img.width / img.height : 16 / 9;
+        applyBackgroundCoverTransform(tex, size.width / Math.max(1, size.height), imgAspect);
+        photoTexture = tex;
+        activeBgPhotoRef.current = { texture: tex, aspect: imgAspect };
+        scene.background = tex;
+      },
+      undefined,
+      () => {
+        // Keep lightweight fallback texture if photo fails to load
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      activeBgPhotoRef.current = null;
+      scene.background = null;
+      photoTexture?.dispose();
+      fallbackBgTexture.dispose();
+    };
+  }, [scene, bgPreset.imageUrl, fallbackBgTexture]);
+
+  // Keep photographic background cover-fitted on viewport resize without reloading image
+  useEffect(() => {
+    const active = activeBgPhotoRef.current;
+    if (active) {
+      applyBackgroundCoverTransform(
+        active.texture,
+        size.width / Math.max(1, size.height),
+        active.aspect
+      );
+    }
+  }, [size.width, size.height]);
 
   // Persistent single UvCanvasManager & PBR maps per editor session (zero VRAM leaks)
   const uvManager = useMemo(() => new UvCanvasManager(), []);
   const pbrMaps = useMemo(() => createFabricPbrMaps(512), []);
 
   const jerseyMaterial = useMemo(() => {
-    return new THREE.MeshStandardMaterial({
+    return new THREE.MeshPhysicalMaterial({
       map: uvManager.texture,
       normalMap: pbrMaps.normalMap,
-      normalScale: new THREE.Vector2(0.45, 0.45),
+      normalScale: new THREE.Vector2(0.52, 0.52),
       roughnessMap: pbrMaps.roughnessMap,
       roughness: 0.86,
-      metalness: 0.02,
+      metalness: 0.01,
       aoMap: pbrMaps.aoMap,
-      aoMapIntensity: 0.35,
+      aoMapIntensity: 0.42,
+      sheen: 0.34,
+      sheenRoughness: 0.78,
+      sheenColor: new THREE.Color('#F8FAFC'),
       side: THREE.FrontSide,
     });
   }, [uvManager, pbrMaps]);
@@ -126,15 +195,18 @@ function JerseyScene({
   }, []);
 
   const stripeMaterial = useMemo(() => {
-    return new THREE.MeshStandardMaterial({
+    return new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(config.trimColor),
       normalMap: pbrMaps.normalMap,
-      normalScale: new THREE.Vector2(0.42, 0.42),
+      normalScale: new THREE.Vector2(0.46, 0.46),
       roughnessMap: pbrMaps.roughnessMap,
       roughness: 0.84,
-      metalness: 0.02,
+      metalness: 0.01,
       aoMap: pbrMaps.aoMap,
-      aoMapIntensity: 0.35,
+      aoMapIntensity: 0.4,
+      sheen: 0.3,
+      sheenRoughness: 0.76,
+      sheenColor: new THREE.Color('#F8FAFC'),
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -153,19 +225,25 @@ function JerseyScene({
 
   // Adjust material finish dynamically without reallocating material
   useEffect(() => {
-    const applyFinish = (mat: THREE.MeshStandardMaterial) => {
+    const applyFinish = (mat: THREE.MeshPhysicalMaterial) => {
       if (config.fabricFinish === 'satin') {
-        mat.roughness = 0.52;
-        mat.metalness = 0.1;
-        mat.normalScale.set(0.28, 0.28);
+        mat.roughness = 0.5;
+        mat.metalness = 0.09;
+        mat.sheen = 0.48;
+        mat.sheenRoughness = 0.46;
+        mat.normalScale.set(0.32, 0.32);
       } else if (config.fabricFinish === 'pro-mesh') {
         mat.roughness = 0.92;
         mat.metalness = 0.01;
-        mat.normalScale.set(0.68, 0.68);
+        mat.sheen = 0.28;
+        mat.sheenRoughness = 0.86;
+        mat.normalScale.set(0.76, 0.76);
       } else {
-        mat.roughness = 0.84;
-        mat.metalness = 0.02;
-        mat.normalScale.set(0.45, 0.45);
+        mat.roughness = 0.85;
+        mat.metalness = 0.01;
+        mat.sheen = 0.34;
+        mat.sheenRoughness = 0.78;
+        mat.normalScale.set(0.52, 0.52);
       }
       mat.needsUpdate = true;
     };

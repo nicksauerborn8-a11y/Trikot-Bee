@@ -895,8 +895,11 @@ export function EditorPage() {
                         }`}
                       >
                         <span
-                          className="h-4 w-4 shrink-0 rounded-full border border-black/15"
-                          style={{ background: bg.swatch }}
+                          className="h-5 w-7 shrink-0 rounded border border-black/15 bg-cover bg-center"
+                          style={{
+                            backgroundImage: `url(${bg.imageUrl})`,
+                            backgroundColor: bg.isDark ? '#18181B' : '#F4F4F5',
+                          }}
                         />
                         <span className="truncate">{bg.label}</span>
                       </button>
@@ -912,8 +915,10 @@ export function EditorPage() {
                 className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-white/95 px-3 py-1.5 text-[11px] font-medium text-ink backdrop-blur-sm transition-colors hover:border-zinc-400"
               >
                 <span
-                  className="h-3 w-3 rounded-full border border-black/15"
-                  style={{ background: getStudioBackgroundPreset(studioBackground).swatch }}
+                  className="h-3.5 w-3.5 rounded-full border border-black/15 bg-cover bg-center"
+                  style={{
+                    backgroundImage: `url(${getStudioBackgroundPreset(studioBackground).imageUrl})`,
+                  }}
                 />
                 <ImageIcon className="h-3 w-3 text-zinc-500" />
                 <span>Hintergrund</span>

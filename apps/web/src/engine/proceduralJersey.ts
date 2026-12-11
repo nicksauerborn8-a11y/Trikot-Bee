@@ -39,32 +39,32 @@ export function getNeckRimPoint(theta: number, cut: JerseyCut): THREE.Vector3 {
   const cosT = Math.cos(theta);
   const sinT = Math.sin(theta);
 
-  const neckRx = 0.156;
-  const neckRz = 0.132;
-  const baseNeckY = 0.565;
+  const neckRx = 0.118;
+  const neckRz = 0.102;
+  const baseNeckY = 0.556;
 
   let drop = 0;
   if (sinT > 0) {
     if (cut === 'v-neck') {
       const d = Math.min(1, Math.abs(theta - Math.PI / 2) / (Math.PI / 2));
       const vShape = Math.max(0, 1 - d * 1.15);
-      drop = vShape * 0.165;
+      drop = vShape * 0.148;
     } else if (cut === 'overlap-v') {
       const d = Math.min(1, Math.abs(theta - Math.PI / 2) / (Math.PI / 2));
       const vShape = Math.max(0, 1 - d * 1.05);
-      drop = Math.pow(vShape, 1.1) * 0.132;
+      drop = Math.pow(vShape, 1.1) * 0.122;
     } else {
-      const frontDropMax = cut === 'polo' ? 0.105 : 0.072;
-      const frontPow = cut === 'polo' ? 1.35 : 1.65;
+      const frontDropMax = cut === 'polo' ? 0.088 : 0.068;
+      const frontPow = cut === 'polo' ? 1.38 : 1.65;
       drop = Math.pow(sinT, frontPow) * frontDropMax;
     }
   } else {
-    drop = Math.pow(-sinT, 1.9) * 0.022;
+    drop = Math.pow(-sinT, 1.9) * 0.018;
   }
 
   // Subtle lateral trapezius & nape contour so side collar hugs neck without upward "horns"
-  const sideDrop = 0.022 * Math.pow(Math.abs(cosT), 1.6);
-  const backDip = sinT < 0 ? Math.pow(-sinT, 2.0) * 0.01 : 0;
+  const sideDrop = 0.018 * Math.pow(Math.abs(cosT), 1.6);
+  const backDip = sinT < 0 ? Math.pow(-sinT, 2.0) * 0.008 : 0;
 
   return new THREE.Vector3(cosT * neckRx, baseNeckY - drop - sideDrop - backDip, 0.015 + sinT * neckRz);
 }
@@ -87,31 +87,54 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
 
   if (t <= shoulderSplit) {
     const u = t / shoulderSplit;
-    // Subtle athletic drop-tail hem curve (front & back center dip ~1.2cm below side seam)
-    const hemDrop = -0.012 * (1 - u) * (1 - u) * (sinT * sinT);
+    // Subtle athletic drop-tail hem curve (back dips slightly lower than front, both lower than side vents)
+    const hemDrop =
+      (-0.012 * (sinT > 0 ? 1 : 1.35)) * (1 - u) * (1 - u) * (sinT * sinT);
     const y = yMin + u * (chestLineY - yMin) + hemDrop;
 
-    // Athletic V-taper: natural hip fit at hem -> contoured waist -> broad upper chest/lats
+    // Athletic V-taper: natural hip drape at hem -> tailored waist -> sleek athletic chest/lats
     const rx =
-      0.356 -
-      0.026 * Math.sin(u * Math.PI * 0.91) +
-      Math.pow(u, 1.35) * 0.028;
-    const rz = 0.184 + 0.03 * Math.sin(u * Math.PI * 0.95);
+      0.344 -
+      0.031 * Math.sin(u * Math.PI * 0.9) +
+      Math.pow(u, 1.38) * 0.029;
+    const rz = 0.18 + 0.026 * Math.sin(u * Math.PI * 0.95);
 
-    const x = xSign * Math.pow(Math.abs(cosT), 0.88) * rx;
-    // Bilateral pectoral fullness on upper front + subtle sternum hollow + scapulae/spine relief on back
-    const pecEnvelope = sinT > 0 ? Math.pow(sinT, 1.7) * Math.sin(Math.pow(u, 0.85) * Math.PI) : 0;
-    const sternumChannel = 1 - 0.12 * Math.cos(2 * (theta - Math.PI / 2));
-    const chestBulge = pecEnvelope * 0.031 * sternumChannel;
-    const backRelief =
-      sinT < 0
-        ? Math.pow(-sinT, 1.8) * Math.sin(u * Math.PI) * (0.012 - 0.008 * Math.pow(-sinT, 4))
-        : 0;
-    // Natural cloth drape creases hanging softly down from chest & underarm toward hem
+    // Subtle side-seam tuck along theta = 0 / PI where front & back panels are stitched
+    const sideSeamTuck = Math.exp(-Math.pow(sinT / 0.08, 2)) * 0.0022;
+    const x = xSign * (Math.pow(Math.abs(cosT), 0.88) * rx - sideSeamTuck);
+
+    // Bilateral pectoral fullness on upper front + subtle sternum channel + soft abdomen taper
+    const pecEnvelope =
+      sinT > 0 ? Math.pow(sinT, 1.65) * Math.sin(Math.pow(u, 0.82) * Math.PI) : 0;
+    const sternumChannel = 1 - 0.14 * Math.cos(2 * (theta - Math.PI / 2));
+    const chestBulge = pecEnvelope * 0.032 * sternumChannel;
+
+    // Anatomical back contour: thoracic upper-back/scapulae fullness + natural lumbar inward lordosis hollow
+    const backMask = sinT < 0 ? Math.pow(-sinT, 1.5) : 0;
+    const thoracicFullness =
+      backMask * Math.exp(-Math.pow((u - 0.78) / 0.24, 2)) * (0.017 - 0.006 * Math.pow(-sinT, 4));
+    const lumbarHollow = backMask * Math.exp(-Math.pow((u - 0.36) / 0.2, 2)) * 0.015;
+
+    // Diagonal armpit tension folds radiating downward-inward from underarms across side ribs
+    const underarmProximity =
+      Math.pow(Math.abs(cosT), 1.6) * Math.exp(-Math.pow((u - 0.62) / 0.26, 2));
+    const tensionPhase = (u * 13.5 - Math.abs(sinT) * 7.2) + (cosT > 0 ? 0.35 : -0.2);
+    const armpitFolds = Math.sin(tensionPhase) * underarmProximity * 0.0046;
+
+    // Multi-harmonic natural asymmetric gravity drape folds hanging loosely toward the waist & hem
+    const hemLooseness = Math.pow(1 - u, 1.15);
     const drape =
-      Math.sin(theta * 7 + u * 2.8) * (1 - u) * 0.0055 +
-      Math.cos(theta * 3 - u * 4.0) * (1 - u * 0.7) * 0.003;
-    const z = zSign * Math.pow(Math.abs(sinT), 0.9) * rz + chestBulge - backRelief + drape;
+      (Math.sin(theta * 5 + u * 2.1 + 0.4) * 0.0052 +
+        Math.sin(theta * 9 - u * 3.4 - 0.7) * 0.0028 +
+        Math.cos(theta * 3 + u * 4.2 + 0.9) * 0.0032) *
+      hemLooseness;
+
+    const z =
+      zSign * Math.pow(Math.abs(sinT), 0.9) * rz +
+      chestBulge -
+      thoracicFullness +
+      lumbarHollow +
+      zSign * (armpitFolds + drape);
 
     return new THREE.Vector3(x, y, z);
   }
@@ -125,10 +148,10 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
 
   // Anatomical cubic Bezier over smooth deltoid/acromion (~18 deg collarbone slope) into neck rim
   const sideWeight = cosT * cosT;
-  const p1x = chestRing.x * 1.072;
-  const p2x = THREE.MathUtils.lerp(chestRing.x, neckPoint.x, 0.21);
-  const p1y = THREE.MathUtils.lerp(chestRing.y + 0.062, chestRing.y + 0.138, sideWeight);
-  const p2y = THREE.MathUtils.lerp(neckPoint.y - 0.014, neckPoint.y - 0.025, sideWeight);
+  const p1x = chestRing.x * 1.045;
+  const p2x = THREE.MathUtils.lerp(chestRing.x, neckPoint.x, 0.14);
+  const p1y = THREE.MathUtils.lerp(chestRing.y + 0.062, chestRing.y + 0.146, sideWeight);
+  const p2y = THREE.MathUtils.lerp(neckPoint.y - 0.012, neckPoint.y - 0.022, sideWeight);
 
   const x =
     oneMinusK ** 3 * chestRing.x +
@@ -151,7 +174,7 @@ function sampleTorsoPoint(t: number, theta: number, cut: JerseyCut): THREE.Vecto
  * - Front panel: u in [0.02, 0.48], v in [0.08, 0.70]
  * - Back panel:  u in [0.52, 0.98], v in [0.08, 0.70]
  */
-function buildTorsoGeometry(cut: JerseyCut, radialSegs = 72, heightSegs = 48): THREE.BufferGeometry {
+function buildTorsoGeometry(cut: JerseyCut, radialSegs = 96, heightSegs = 64): THREE.BufferGeometry {
   const halfSegs = Math.floor(radialSegs / 2);
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -253,17 +276,17 @@ export function sampleSleevePoint(
   const pRoot = armscyePt.clone().addScaledVector(armscyeNorm, rootLift);
 
   // 2. Contoured deltoid-to-cuff sleeve tube following a natural hanging arm curve
-  const shoulderX = dir * 0.312;
-  const shoulderY = 0.354;
+  const shoulderX = dir * 0.302;
+  const shoulderY = 0.35;
   const angleDown = isLong
-    ? THREE.MathUtils.lerp(0.32, 1.24, Math.pow(t, 0.72))
-    : THREE.MathUtils.lerp(0.32, 1.06, Math.pow(t, 0.76));
+    ? THREE.MathUtils.lerp(0.36, 1.26, Math.pow(t, 0.72))
+    : THREE.MathUtils.lerp(0.36, 1.12, Math.pow(t, 0.76));
 
   const taper = Math.pow(t, 0.8);
   const deltoidRound =
-    Math.max(0, -Math.cos(theta)) * Math.sin(Math.min(1, t / 0.42) * Math.PI) * 0.007;
-  const radiusY = THREE.MathUtils.lerp(0.118, isLong ? 0.072 : 0.095, taper) + deltoidRound;
-  const radiusZ = THREE.MathUtils.lerp(0.122, isLong ? 0.07 : 0.093, taper);
+    Math.max(0, -Math.cos(theta)) * Math.sin(Math.min(1, t / 0.42) * Math.PI) * 0.0055;
+  const radiusY = THREE.MathUtils.lerp(0.112, isLong ? 0.068 : 0.088, taper) + deltoidRound;
+  const radiusZ = THREE.MathUtils.lerp(0.118, isLong ? 0.066 : 0.086, taper);
 
   const bend = isLong ? Math.sin(t * Math.PI) * 0.028 : Math.sin(t * Math.PI) * 0.004;
   const cx = shoulderX + dir * Math.cos(angleDown) * (t * length);
@@ -272,10 +295,20 @@ export function sampleSleevePoint(
 
   const perp1X = dir * Math.sin(angleDown);
   const perp1Y = Math.cos(angleDown);
-  const underFold = Math.max(0, Math.cos(theta)) * Math.sin(t * Math.PI) * 0.004;
-  const clothRipple = Math.sin(theta * 3 + t * 5) * 0.0012 * t;
-  const localU = -Math.cos(theta) * (radiusY - underFold);
-  const localV = Math.sin(theta) * (radiusZ + clothRipple);
+  // Natural fabric drape: gentle underarm fold creases + soft gravity hang on underside + cuff waves
+  const underFold = Math.max(0, Math.cos(theta)) * Math.sin(t * Math.PI) * 0.0045;
+  const gravitySag = Math.max(0, Math.cos(theta)) * Math.pow(t, 1.2) * 0.0065;
+  const armpitCrease =
+    Math.exp(-Math.pow((t - 0.24) / 0.16, 2)) *
+    Math.max(0, Math.cos(theta - dir * 0.35)) *
+    Math.sin(t * 24 + theta * 2) *
+    0.0032;
+  const clothRipple =
+    (Math.sin(theta * 4 + t * 6.5 + dir * 0.4) * 0.0024 +
+      Math.cos(theta * 7 - t * 4.2) * 0.0014) *
+    Math.pow(t, 0.85);
+  const localU = -Math.cos(theta) * (radiusY - underFold + gravitySag);
+  const localV = Math.sin(theta) * (radiusZ + clothRipple + armpitCrease);
   const pTube = new THREE.Vector3(cx + perp1X * localU, cy + perp1Y * localU, cz + localV);
 
   // 3. Smooth cubic blend from anatomical torso armscye (t=0) into hanging sleeve tube (t>=0.34)
@@ -297,7 +330,7 @@ function buildSleeveGeometry(
   lengthSegs?: number
 ): THREE.BufferGeometry {
   const isLong = cut === 'long-sleeve';
-  const segsL = lengthSegs ?? (isLong ? 26 : 18);
+  const segsL = lengthSegs ?? (isLong ? 34 : 24);
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -369,14 +402,16 @@ function buildSleeveGeometry(
 }
 
 /**
- * Builds collar rib / polo fold-over collar mapped to the dedicated collar UV strip (v in [0.008, 0.056]).
+ * Builds tailored flat-ribbed athletic collar band mapped to the dedicated collar UV strip (v in [0.008, 0.056]).
+ * Uses a flat-beveled rib cross-section (slim wall, softly rounded top lip, flush seam taper) instead of a round O-ring.
  */
 function buildCollarGeometry(cut: JerseyCut): THREE.BufferGeometry {
   const isPolo = cut === 'polo';
   const isSharpV = cut === 'v-neck';
-  const tubeRadius = isPolo ? 0.025 : isSharpV ? 0.017 : 0.02;
-  const segs = isSharpV ? 72 : 56;
-  const tubeSegs = 12;
+  const bandThickness = isPolo ? 0.0095 : isSharpV ? 0.01 : 0.011;
+  const bandHeight = isPolo ? 0.022 : isSharpV ? 0.016 : 0.0175;
+  const segs = 72;
+  const tubeSegs = 16;
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -393,22 +428,28 @@ function buildCollarGeometry(cut: JerseyCut): THREE.BufferGeometry {
     const rx = cosT / len;
     const rz = sinT / len;
 
-    // Gentle outward fold-over collar lip for polo & smooth side taper near shoulder corners (theta = 0 / PI)
-    const poloFlare = isPolo ? 0.009 * (0.6 + 0.4 * Math.max(0, -sinT)) : 0;
-    const sideTaper = 1 - 0.22 * cosT * cosT;
-    const baseLift = (isPolo ? 0.005 : 0.0005) * (1 - 0.6 * cosT * cosT);
+    // Smooth side taper near shoulder corners (theta = 0 / PI) + subtle upward stand on back nape
+    const sideTaper = 1 - 0.18 * cosT * cosT;
+    const backStand = sinT < 0 ? Math.pow(-sinT, 1.4) * 0.005 : 0;
+    const baseLift = (isPolo ? 0.006 : 0.002) * (1 - 0.45 * cosT * cosT) + backStand;
 
     for (let j = 0; j <= tubeSegs; j++) {
       const tv = j / tubeSegs;
       const phi = tv * Math.PI * 2;
       const cosPhi = Math.cos(phi);
       const sinPhi = Math.sin(phi);
-      const offsetR = cosPhi * tubeRadius * 0.92 + poloFlare * Math.max(0, cosPhi);
-      const offsetY = sinPhi * (isPolo ? tubeRadius * 1.15 : tubeRadius * 0.72) * sideTaper;
+
+      // Superellipse flat-rib cross-section (sleek tailored collar band with crisp rounded top & flush base)
+      const flatCos = Math.sign(cosPhi) * Math.pow(Math.abs(cosPhi), 0.72);
+      const flatSin = Math.sign(sinPhi) * Math.pow(Math.abs(sinPhi), 0.78);
+      // Slight inward hug at top of rib collar so it sits snugly around neck
+      const topHug = sinPhi > 0 ? -0.0035 * sinPhi : 0.002 * (-sinPhi);
+      const offsetR = flatCos * bandThickness + topHug;
+      const offsetY = flatSin * bandHeight * sideTaper;
 
       positions.push(rim.x + rx * offsetR, rim.y + offsetY + baseLift, rim.z + rz * offsetR);
-      // Map inner neck wall (cosPhi < 0) to solid collar edge v=0.005 so tipped stripes never bleed inside
-      const collarV = cosPhi < -1e-6 ? 0.005 : 0.016 + ((1 - sinPhi) * 0.5) * 0.04;
+      // Map inner neck wall (offsetR < 0) to solid collar edge v=0.005 so tipped stripes never bleed inside
+      const collarV = offsetR < -1e-6 ? 0.005 : 0.016 + ((1 - sinPhi) * 0.5) * 0.04;
       uvs.push(0.05 + s * 0.9, collarV);
     }
   }
@@ -422,6 +463,98 @@ function buildCollarGeometry(cut: JerseyCut): THREE.BufferGeometry {
       indices.push(a, c, b);
       indices.push(b, c, d);
     }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return addUv2(geo);
+}
+
+/**
+ * Builds a solid thin folded-down pointed shirt collar flap for polo jerseys,
+ * with distinct outer and inset inner faces so normals are crisp and Z-fighting is impossible.
+ */
+function buildPoloCollarFlapGeometry(): THREE.BufferGeometry {
+  const segsU = 56;
+  const segsV = 10;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  // Sweep around neck from right-front placket edge through back nape to left-front placket edge
+  const thetaStart = Math.PI * 0.56;
+  const thetaEnd = Math.PI * 2.44;
+  const shellThickness = 0.0032;
+
+  const appendLayer = (layerSign: 1 | -1) => {
+    const baseVertex = positions.length / 3;
+    const cols = segsV + 1;
+
+    for (let iu = 0; iu <= segsU; iu++) {
+      const u = iu / segsU;
+      const theta = THREE.MathUtils.lerp(thetaStart, thetaEnd, u);
+      const rim = getNeckRimPoint(theta, 'polo');
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      const len = Math.hypot(cosT, sinT) || 1;
+      const rx = cosT / len;
+      const rz = sinT / len;
+
+      // Tailored collar leaf length: crisp twin front points (~4.8cm), neat ~3.6cm around back/sides
+      const edgeDist = Math.min(u, 1 - u);
+      const pointFlare = Math.exp(-Math.pow(edgeDist / 0.14, 2)) * 0.014;
+      const flapLen = 0.036 + pointFlare;
+      const standTopY = rim.y + 0.021 + (sinT < 0 ? Math.pow(-sinT, 1.3) * 0.006 : 0);
+
+      for (let iv = 0; iv <= segsV; iv++) {
+        const v = iv / segsV; // 0 = top fold crease, 1 = outer hem edge of folded collar
+        const foldCurve = Math.sin(v * Math.PI * 0.5);
+        const radialOut = 0.007 + foldCurve * (flapLen * 0.72) + pointFlare * v * 0.22;
+        const dropY = Math.pow(v, 1.25) * flapLen * 0.85 - Math.sin(v * Math.PI) * 0.004;
+        const leafWave = Math.sin(u * Math.PI * 6) * v * 0.0014;
+
+        // Offset inner underside slightly inward/downward from outer leaf to form real fabric thickness
+        const thickOffset = layerSign === 1 ? 0 : -shellThickness * Math.sin(Math.min(1, v * 2.2) * Math.PI * 0.5);
+        const x = rim.x + rx * (radialOut + leafWave + thickOffset * 0.75);
+        const y = standTopY - dropY + thickOffset * 0.65;
+        const z = rim.z + rz * (radialOut + leafWave + thickOffset * 0.75);
+
+        positions.push(x, y, z);
+        uvs.push(0.08 + u * 0.84, layerSign === 1 ? 0.018 + v * 0.036 : 0.006);
+      }
+    }
+
+    for (let iu = 0; iu < segsU; iu++) {
+      for (let iv = 0; iv < segsV; iv++) {
+        const a = baseVertex + iu * cols + iv;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        if (layerSign === 1) {
+          indices.push(a, b, c, b, d, c);
+        } else {
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+    }
+
+    return baseVertex;
+  };
+
+  const outerBase = appendLayer(1);
+  const innerBase = appendLayer(-1);
+  const cols = segsV + 1;
+
+  // Close the outer collar hem edge cleanly between outer & inner leaf layers
+  for (let iu = 0; iu < segsU; iu++) {
+    const o0 = outerBase + iu * cols + segsV;
+    const o1 = outerBase + (iu + 1) * cols + segsV;
+    const i0 = innerBase + iu * cols + segsV;
+    const i1 = innerBase + (iu + 1) * cols + segsV;
+    indices.push(o0, i0, o1, o1, i0, i1);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -499,10 +632,13 @@ function buildClosedLoopLip(
       const phi = tv * Math.PI * 2;
       const cosP = Math.cos(phi);
       const sinP = Math.sin(phi);
+      // Flattened double-stitched hem/cuff band profile (slimmer radially, wider along fabric edge)
+      const flatR = Math.sign(cosP) * Math.pow(Math.abs(cosP), 0.75) * tubeRadius * 0.78;
+      const flatB = Math.sign(sinP) * Math.pow(Math.abs(sinP), 0.75) * tubeRadius * 1.45;
       positions.push(
-        p.x + (radial.x * cosP + bi.x * sinP) * tubeRadius,
-        p.y + (radial.y * cosP + bi.y * sinP) * tubeRadius,
-        p.z + (radial.z * cosP + bi.z * sinP) * tubeRadius
+        p.x + radial.x * flatR + bi.x * flatB,
+        p.y + radial.y * flatR + bi.y * flatB,
+        p.z + radial.z * flatR + bi.z * flatB
       );
       uvs.push(0.25 + (s % 1) * 0.2, uvV);
     }
@@ -678,13 +814,19 @@ export function buildProceduralJerseyGroup(
   }
 
   if (cut === 'polo') {
+    const poloFlapMesh = new THREE.Mesh(buildPoloCollarFlapGeometry(), material);
+    poloFlapMesh.name = 'polo_collar_flap';
+    poloFlapMesh.castShadow = true;
+    poloFlapMesh.receiveShadow = true;
+    group.add(poloFlapMesh);
+
     const placketGroup = new THREE.Group();
     placketGroup.name = 'polo_placket';
 
     // Curved placket strip hugging the chest profile from t=0.70 right up to the collar (t=1.0)
-    const segs = 12;
-    const halfW = 0.024;
-    const zOffset = 0.007;
+    const segs = 14;
+    const halfW = 0.019;
+    const zOffset = 0.0065;
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
@@ -715,12 +857,12 @@ export function buildProceduralJerseyGroup(
     placketMesh.castShadow = true;
     placketGroup.add(placketMesh);
 
-    const btnGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.006, 12);
+    const btnGeo = new THREE.CylinderGeometry(0.0065, 0.0072, 0.0048, 16);
     btnGeo.rotateX(Math.PI / 2);
-    for (const bt of [0.76, 0.87]) {
+    for (const bt of [0.76, 0.865]) {
       const bp = sampleTorsoPoint(bt, Math.PI / 2, cut);
       const btn = new THREE.Mesh(btnGeo, innerMaterial ?? material);
-      btn.position.set(0, bp.y, bp.z + zOffset + 0.004);
+      btn.position.set(0, bp.y, bp.z + zOffset + 0.003);
       placketGroup.add(btn);
     }
 

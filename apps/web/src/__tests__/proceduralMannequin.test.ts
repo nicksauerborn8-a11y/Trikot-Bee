@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { buildProceduralJerseyGroup } from '../engine/proceduralJersey';
+import { buildProceduralJerseyGroup, getNeckRimPoint } from '../engine/proceduralJersey';
 import { buildMannequinGroup } from '../engine/proceduralMannequin';
 
 describe('buildMannequinGroup', () => {
@@ -31,8 +31,8 @@ describe('buildMannequinGroup', () => {
       }
 
       const fullBox = new THREE.Box3().setFromObject(mannequin);
-      expect(fullBox.max.y).toBeGreaterThan(0.84);
-      expect(fullBox.max.y).toBeLessThan(0.96);
+      expect(fullBox.max.y).toBeGreaterThan(0.92);
+      expect(fullBox.max.y).toBeLessThan(1.04);
       expect(fullBox.min.y).toBeLessThan(-0.98);
 
       // Mannequin torso core must remain strictly inside the jersey mid-chest envelope
@@ -85,22 +85,44 @@ describe('buildMannequinGroup', () => {
     expect(longBox.min.y).toBeLessThan(shortBox.min.y);
   });
 
-  it('tapers mannequin_neck top ring cleanly inward inside the head jawline with no protruding flat cylinder edge', () => {
+  it('tapers mannequin_neck top ring cleanly inside the head jawline with natural athletic neck-to-head and collar-to-neck proportions', () => {
     const mannequin = buildMannequinGroup('set-in', 'dark');
     const neck = mannequin.getObjectByName('mannequin_neck') as THREE.Mesh;
+    const head = mannequin.getObjectByName('mannequin_head') as THREE.Mesh;
     const nPos = neck.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const headBox = new THREE.Box3().setFromObject(head);
+    const headWidth = headBox.max.x - headBox.min.x;
+    const headHeight = headBox.max.y - headBox.min.y;
+
+    // Realistic athletic head scale (no pinhead)
+    expect(headWidth).toBeGreaterThanOrEqual(0.22);
+    expect(headHeight).toBeGreaterThanOrEqual(0.3);
 
     let topMaxAbsX = 0;
+    let midNeckHalfW = 0;
     let baseMaxAbsX = 0;
     for (let i = 0; i < nPos.count; i++) {
       const y = nPos.getY(i);
       const absX = Math.abs(nPos.getX(i));
-      if (y > 0.66) topMaxAbsX = Math.max(topMaxAbsX, absX);
-      if (y < 0.45) baseMaxAbsX = Math.max(baseMaxAbsX, absX);
+      if (y > 0.70) topMaxAbsX = Math.max(topMaxAbsX, absX);
+      if (y >= 0.56 && y <= 0.62) midNeckHalfW = Math.max(midNeckHalfW, absX);
+      if (y < 0.46) baseMaxAbsX = Math.max(baseMaxAbsX, absX);
     }
 
-    expect(topMaxAbsX).toBeLessThan(0.055);
+    // Top ring stays tucked inside skull/jawline; base flares into trapezius
+    expect(topMaxAbsX).toBeLessThan(headWidth * 0.38);
     expect(baseMaxAbsX).toBeGreaterThan(0.14);
+
+    // Athletic male neck width is ~62-84% of head width (never a skinny pencil neck)
+    const neckToHeadRatio = (midNeckHalfW * 2) / headWidth;
+    expect(neckToHeadRatio).toBeGreaterThanOrEqual(0.62);
+    expect(neckToHeadRatio).toBeLessThanOrEqual(0.84);
+
+    // Tailored collar clearance around mid-neck: snug and natural without huge gaping void or clipping
+    const collarHalfW = getNeckRimPoint(0, 'set-in').x;
+    const clearance = collarHalfW - midNeckHalfW;
+    expect(clearance).toBeGreaterThanOrEqual(0.015);
+    expect(clearance).toBeLessThanOrEqual(0.048);
   });
 
   it('sculpts human facial contours (nose profile & chin), ears, hair, and realistic skin tone in natural mode', () => {
@@ -110,6 +132,8 @@ describe('buildMannequinGroup', () => {
     const ears = mannequin.getObjectByName('mannequin_ears') as THREE.Mesh;
     const legs = mannequin.getObjectByName('mannequin_legs') as THREE.Mesh;
 
+    const headBox = new THREE.Box3().setFromObject(head);
+    const headMidY = (headBox.min.y + headBox.max.y) / 2;
     const headPos = head.geometry.getAttribute('position') as THREE.BufferAttribute;
     // Nose bridge/tip projects slightly forward in +Z near face midline compared to eye socket region
     let noseMaxZ = -Infinity;
@@ -118,10 +142,10 @@ describe('buildMannequinGroup', () => {
       const x = headPos.getX(i);
       const y = headPos.getY(i);
       const z = headPos.getZ(i);
-      if (z > 0.08 && Math.abs(x) < 0.018 && y > 0.71 && y < 0.76) {
+      if (z > 0.08 && Math.abs(x) < 0.022 && y > headMidY - 0.045 && y < headMidY + 0.02) {
         if (z > noseMaxZ) noseMaxZ = z;
       }
-      if (z > 0.08 && Math.abs(x) > 0.025 && Math.abs(x) < 0.048 && y > 0.745 && y < 0.775) {
+      if (z > 0.08 && Math.abs(x) > 0.028 && Math.abs(x) < 0.058 && y > headMidY && y < headMidY + 0.045) {
         if (z < eyeSocketMinZ) eyeSocketMinZ = z;
       }
     }
@@ -129,13 +153,12 @@ describe('buildMannequinGroup', () => {
 
     // Hair sits cleanly on upper cranium; ears sit bilaterally outside temples; legs extend below shorts
     const hairBox = new THREE.Box3().setFromObject(hair);
-    const headBox = new THREE.Box3().setFromObject(head);
     const earsBox = new THREE.Box3().setFromObject(ears);
     const legsBox = new THREE.Box3().setFromObject(legs);
 
     expect(hairBox.max.y).toBeGreaterThanOrEqual(headBox.max.y - 0.005);
-    expect(earsBox.max.x).toBeGreaterThan(0.095);
-    expect(earsBox.min.x).toBeLessThan(-0.095);
+    expect(earsBox.max.x).toBeGreaterThan(headBox.max.x - 0.005);
+    expect(earsBox.min.x).toBeLessThan(headBox.min.x + 0.005);
     expect(legsBox.min.y).toBeLessThan(-0.98);
 
     // Thigh normals must face strictly outward (not inverted)
@@ -155,5 +178,24 @@ describe('buildMannequinGroup', () => {
     expect(skinColor.r).toBeGreaterThan(skinColor.g);
     expect(skinColor.g).toBeGreaterThan(skinColor.b);
     expect(hairColor.r).toBeLessThan(skinColor.r * 0.5);
+  });
+
+  it('sculpts physical skin sheen, articulated multi-finger hands, and contoured athletic shorts', () => {
+    const mannequin = buildMannequinGroup('set-in', 'natural');
+    const head = mannequin.getObjectByName('mannequin_head') as THREE.Mesh;
+    const rightArm = mannequin.getObjectByName('mannequin_arm_right') as THREE.Mesh;
+    const hips = mannequin.getObjectByName('mannequin_hips') as THREE.Mesh;
+
+    // Skin uses MeshPhysicalMaterial with soft organic sheen for natural light falloff
+    expect(head.material).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+    expect((head.material as THREE.MeshPhysicalMaterial).sheen).toBeGreaterThan(0.05);
+
+    // Sculpted 5-finger hand adds distinct finger geometry at the bottom of each arm
+    const armPos = rightArm.geometry.getAttribute('position') as THREE.BufferAttribute;
+    expect(armPos.count).toBeGreaterThan(1000);
+
+    // Contoured athletic shorts have smooth organic loft vertex resolution (not primitive boxes/cylinders)
+    const hipsPos = hips.geometry.getAttribute('position') as THREE.BufferAttribute;
+    expect(hipsPos.count).toBeGreaterThan(1200);
   });
 });

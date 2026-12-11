@@ -125,6 +125,35 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
     expect(placketBox.max.y).toBeGreaterThanOrEqual(getNeckRimPoint(Math.PI / 2, 'polo').y - 0.01);
   });
 
+  it('keeps the collar opening tailored to human neck proportions and gives polo_collar_flap clean non-zero normals without Z-fighting', () => {
+    const { outer, inner } = makeTestMaterials();
+
+    for (const cut of ALL_CUTS) {
+      const sideRim = getNeckRimPoint(0, cut);
+      expect(sideRim.x).toBeGreaterThanOrEqual(0.105);
+      expect(sideRim.x).toBeLessThanOrEqual(0.128);
+    }
+
+    const poloGroup = buildProceduralJerseyGroup('polo', outer, inner);
+    const flap = poloGroup.getObjectByName('polo_collar_flap') as THREE.Mesh;
+    expect(flap).toBeDefined();
+
+    const norm = flap.geometry.getAttribute('normal') as THREE.BufferAttribute;
+    for (let i = 0; i < norm.count; i++) {
+      const len = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
+      expect(len).toBeGreaterThan(0.9);
+    }
+
+    // Ensure no two triangles share the exact same 3 vertex indices (prevents opposite-winding Z-fighting)
+    const idx = flap.geometry.getIndex()!;
+    const triKeys = new Set<string>();
+    for (let i = 0; i < idx.count; i += 3) {
+      const tri = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)].sort((a, b) => a - b).join(',');
+      expect(triKeys.has(tri)).toBe(false);
+      triKeys.add(tri);
+    }
+  });
+
   it('tucks sleeve root cleanly inside torso shoulder silhouette without V-notch gaps', () => {
     const { outer, inner } = makeTestMaterials();
     for (const cut of ALL_CUTS) {
@@ -499,5 +528,36 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
         expect(onTorso.pos.z).toBeLessThan(-0.05);
       }
     }
+  });
+
+  it('sculpts high-resolution organic torso drape, natural lumbar curve, and a folded polo collar flap', () => {
+    const { outer, inner } = makeTestMaterials();
+    const setIn = buildProceduralJerseyGroup('set-in', outer, inner);
+    const torso = setIn.getObjectByName('torso') as THREE.Mesh;
+    const pos = torso.geometry.getAttribute('position') as THREE.BufferAttribute;
+
+    // High-resolution mesh for silky-smooth fabric crease shading (96x64+)
+    expect(pos.count).toBeGreaterThan(5500);
+
+    // Anatomical lumbar hollow: mid-lower back (y around -0.25) curves gently inward compared to upper back (y around 0.15)
+    let upperBackMinZ = Infinity;
+    let lumbarBackMinZ = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      if (Math.abs(pos.getX(i)) < 0.06 && pos.getZ(i) < 0) {
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        if (y > 0.12 && y < 0.24 && z < upperBackMinZ) upperBackMinZ = z;
+        if (y > -0.32 && y < -0.18 && z < lumbarBackMinZ) lumbarBackMinZ = z;
+      }
+    }
+    expect(lumbarBackMinZ).toBeGreaterThan(upperBackMinZ + 0.01);
+
+    // Polo cut includes a realistic folded-down pointed collar flap
+    const polo = buildProceduralJerseyGroup('polo', outer, inner);
+    const poloFlap = polo.getObjectByName('polo_collar_flap');
+    expect(poloFlap).toBeDefined();
+    const flapBox = new THREE.Box3().setFromObject(poloFlap!);
+    expect(Number.isFinite(flapBox.min.y)).toBe(true);
+    expect(flapBox.max.y).toBeGreaterThan(0.54);
   });
 });
