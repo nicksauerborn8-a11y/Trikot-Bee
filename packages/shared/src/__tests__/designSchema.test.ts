@@ -157,8 +157,15 @@ describe('designConfigSchema', () => {
     expect(parsed).toEqual(DEFAULT_DESIGN_CONFIG);
     expect(parsed.cut).toBe('set-in');
     expect(parsed.pattern).toBe('solid');
+    expect(parsed.shortsColor).toBe('#17191F');
     expect(parsed.logos).toEqual([]);
     expect(parsed.back.playerNumber).toBe('10');
+  });
+
+  it('validates shortsColor and falls back to #17191F for legacy configs', () => {
+    expect(designConfigSchema.parse({ shortsColor: '#DC2626' }).shortsColor).toBe('#DC2626');
+    expect(designConfigSchema.safeParse({ shortsColor: 'blue' }).success).toBe(false);
+    expect(designConfigSchema.parse({ cut: 'set-in' }).shortsColor).toBe('#17191F');
   });
 
   it('rejects more than 10 logos', () => {

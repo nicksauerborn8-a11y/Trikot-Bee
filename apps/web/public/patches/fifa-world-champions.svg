@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="256" viewBox="0 0 200 256">
+  <defs>
+    <linearGradient id="fifa-wc-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF0A8"/>
+      <stop offset="35%" stop-color="#D4AF37"/>
+      <stop offset="70%" stop-color="#F6E27F"/>
+      <stop offset="100%" stop-color="#8C6712"/>
+    </linearGradient>
+  </defs>
+  <path d="M22 16h156v144c0 46-78 80-78 80s-78-34-78-80V16z" fill="url(#fifa-wc-gold)" stroke="#6E4E0A" stroke-width="6"/>
+  <path d="M32 26h136v130c0 38-68 68-68 68s-68-30-68-68V26z" fill="none" stroke="#FFF8D6" stroke-width="2.5"/>
+  <text x="100" y="54" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="22" letter-spacing="3" fill="#4A3406">FIFA</text>
+  <circle cx="100" cy="86" r="22" fill="#4A3406"/>
+  <path d="M84 106c6 12 10 26 8 44h16c-2-18 2-32 8-44H84z" fill="#4A3406"/>
+  <rect x="78" y="150" width="44" height="14" rx="3" fill="#4A3406"/>
+  <text x="100" y="186" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="14" letter-spacing="1.2" fill="#4A3406">WORLD</text>
+  <text x="100" y="203" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="14" letter-spacing="1.2" fill="#4A3406">CHAMPIONS</text>
+</svg>

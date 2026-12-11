@@ -476,7 +476,8 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
       const cosP = Math.cos(phi);
       const sinP = Math.sin(phi);
       // Slight anterior bicep/brachioradialis definition + dorsal tricep flatness
-      const muscleShift = t < 0.86 && sinP > 0 ? Math.sin(t * Math.PI * 1.1) * 0.003 * sinP : 0;
+      const anteriorSin = sinP * dir;
+      const muscleShift = t < 0.86 && anteriorSin > 0 ? Math.sin(t * Math.PI * 1.1) * 0.003 * sinP : 0;
       positions.push(
         center.x + up.x * cosP * rx + bi.x * (sinP * rz + muscleShift),
         center.y + up.y * cosP * rx + bi.y * (sinP * rz + muscleShift),
@@ -499,7 +500,9 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
   const palmTip = curve.getPoint(1);
   const palmDir = curve.getTangent(1).normalize();
   const palmOut = new THREE.Vector3(-dir * palmDir.y, dir * palmDir.x, 0).normalize();
-  const palmFwd = new THREE.Vector3().crossVectors(palmDir, palmOut).normalize();
+  const palmBi = new THREE.Vector3().crossVectors(palmDir, palmOut).normalize();
+  // Anatomical anterior (+Z) vector for both left (-X) and right (+X) hands
+  const palmFwd = palmBi.clone().multiplyScalar(dir);
 
   const capRings = 3;
   for (let cStep = 1; cStep <= capRings; cStep++) {
@@ -515,9 +518,9 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
       const cosP = Math.cos(phi);
       const sinP = Math.sin(phi);
       positions.push(
-        ringCenter.x + palmOut.x * cosP * 0.0185 * scale + palmFwd.x * sinP * 0.048 * scale,
-        ringCenter.y + palmOut.y * cosP * 0.0185 * scale + palmFwd.y * sinP * 0.048 * scale,
-        ringCenter.z + palmOut.z * cosP * 0.0185 * scale + palmFwd.z * sinP * 0.048 * scale
+        ringCenter.x + palmOut.x * cosP * 0.0185 * scale + palmBi.x * sinP * 0.048 * scale,
+        ringCenter.y + palmOut.y * cosP * 0.0185 * scale + palmBi.y * sinP * 0.048 * scale,
+        ringCenter.z + palmOut.z * cosP * 0.0185 * scale + palmBi.z * sinP * 0.048 * scale
       );
     }
     for (let ir = 0; ir < radialSegs; ir++) {
@@ -809,7 +812,8 @@ function buildThighsGeometry(): THREE.BufferGeometry {
  */
 export function buildMannequinGroup(
   cut: JerseyCut,
-  style: Exclude<MannequinStyle, 'none'>
+  style: Exclude<MannequinStyle, 'none'>,
+  shortsColor?: string
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = `mannequin-${style}`;
@@ -865,13 +869,14 @@ export function buildMannequinGroup(
     sheenColor: new THREE.Color(style === 'natural' ? '#5C4436' : palette.skinSheen),
   });
 
+  const resolvedShorts = shortsColor ?? palette.shorts;
   const shortsMat = new THREE.MeshPhysicalMaterial({
-    color: palette.shorts,
+    color: resolvedShorts,
     roughness: 0.88,
     metalness: 0.01,
     sheen: 0.2,
     sheenRoughness: 0.82,
-    sheenColor: new THREE.Color('#4B5563'),
+    sheenColor: new THREE.Color(resolvedShorts).lerp(new THREE.Color('#FFFFFF'), 0.35),
   });
 
   const addPart = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material) => {

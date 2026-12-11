@@ -865,6 +865,26 @@ export function EditorPage() {
                         : 'border-zinc-300 opacity-70 hover:opacity-100'
                     }`}
                   />
+                  <div className="mx-0.5 h-3.5 w-px bg-hairline" />
+                  <label
+                    title="Hosenfarbe"
+                    className="relative h-4 w-4 cursor-pointer overflow-hidden rounded-full border border-zinc-300"
+                  >
+                    <span
+                      className="block h-full w-full"
+                      style={{ backgroundColor: config.shortsColor ?? '#17191F' }}
+                    />
+                    <input
+                      type="color"
+                      aria-label="Hosenfarbe"
+                      value={config.shortsColor ?? '#17191F'}
+                      onChange={(e) => {
+                        const shortsColor = e.target.value.toUpperCase();
+                        updateConfig((prev) => ({ ...prev, shortsColor }));
+                      }}
+                      className="absolute inset-0 cursor-pointer opacity-0"
+                    />
+                  </label>
                 </div>
               )}
             </div>
@@ -1127,6 +1147,16 @@ export function EditorPage() {
                     updateConfig((prev) => ({ ...prev, cuffColor }))
                   }
                 />
+                <ColorSwatchPicker
+                  label="Hosenfarbe"
+                  value={config.shortsColor ?? '#17191F'}
+                  onChange={(shortsColor) => {
+                    updateConfig((prev) => ({ ...prev, shortsColor }));
+                    if (mannequinMode === 'none') {
+                      setMannequinMode('natural');
+                    }
+                  }}
+                />
               </div>
 
               <div className="space-y-2.5 border-t border-hairline pt-5">
@@ -1270,6 +1300,28 @@ export function EditorPage() {
               onRemoveLogo={removeLogo}
               onMoveLogoLayer={moveLogoLayer}
               onRemoveLogoBackground={handleRemoveLogoBackground}
+              onPlacePatch={(patch) => {
+                if (config.logos.length >= 10) {
+                  flashStatus('Maximal 10 Logos/Patches pro Trikot');
+                  return;
+                }
+                addLogo({
+                  id: crypto.randomUUID(),
+                  zone: patch.defaultZone,
+                  assetUrl: patch.assetUrl,
+                  name: patch.name,
+                  offsetX: 0,
+                  offsetY: patch.defaultOffsetY ?? 0,
+                  scale: patch.defaultScale,
+                  rotation: 0,
+                  opacity: 1,
+                  tintMode: 'none',
+                  tintGradientAngle: 90,
+                });
+                flashStatus(
+                  `„${patch.name}“ auf ${DEFAULT_UV_ZONES[patch.defaultZone]?.label ?? patch.defaultZone} platziert`
+                );
+              }}
             />
           )}
 

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <circle cx="128" cy="128" r="116" fill="#38003C" stroke="#00FF85" stroke-width="8"/>
+  <circle cx="128" cy="128" r="102" fill="none" stroke="#FFFFFF" stroke-opacity="0.25" stroke-width="2"/>
+  <path d="M94 74l14-18 20 12 20-12 14 18-10 14h-48L94 74z" fill="#00FF85"/>
+  <path d="M88 94c-10 14-12 34-2 48l14 16v18h56v-18l14-16c10-14 8-34-2-48l-14 6-26-4-26 4-14-6z" fill="#FFFFFF"/>
+  <circle cx="112" cy="118" r="6" fill="#38003C"/>
+  <circle cx="144" cy="118" r="6" fill="#38003C"/>
+  <path d="M118 134l10 10 10-10h-20zm-8 18h36" stroke="#38003C" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <rect x="44" y="182" width="168" height="30" rx="15" fill="#00FF85"/>
+  <text x="128" y="203" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="16" letter-spacing="0.8" fill="#38003C">PREMIER LEAGUE</text>
+</svg>

@@ -18,6 +18,12 @@ import {
   type LogoZoneId,
   type UserAssetDTO,
 } from '@trikot-bee/shared';
+import {
+  OFFICIAL_PATCHES,
+  PATCH_CATEGORIES,
+  type OfficialPatch,
+  type PatchCategory,
+} from '../../engine/officialPatches';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
 import { GradientStopsEditor } from './GradientStopsEditor';
 
@@ -70,6 +76,7 @@ interface AssetDropPanelProps {
   onRemoveLogo: (id: string) => void;
   onMoveLogoLayer: (id: string, direction: 'up' | 'down') => void;
   onRemoveLogoBackground: (logo: LogoPlacement) => Promise<void> | void;
+  onPlacePatch: (patch: OfficialPatch) => void;
 }
 
 export function AssetDropPanel({
@@ -88,10 +95,17 @@ export function AssetDropPanel({
   onRemoveLogo,
   onMoveLogoLayer,
   onRemoveLogoBackground,
+  onPlacePatch,
 }: AssetDropPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDropActive, setIsDropActive] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
+  const [patchCategory, setPatchCategory] = useState<'all' | PatchCategory>('all');
+
+  const visiblePatches =
+    patchCategory === 'all'
+      ? OFFICIAL_PATCHES
+      : OFFICIAL_PATCHES.filter((p) => p.category === patchCategory);
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -324,6 +338,49 @@ export function AssetDropPanel({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Official Competition & Sleeve Patches */}
+      <div className="space-y-2.5 border-t border-hairline pt-4">
+        <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+          Originale Patches ({visiblePatches.length})
+        </p>
+        <div className="flex flex-wrap gap-1">
+          {PATCH_CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setPatchCategory(cat.id)}
+              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
+                patchCategory === cat.id
+                  ? 'border-ink bg-ink text-white'
+                  : 'border-hairline text-zinc-500 hover:border-zinc-400 hover:text-ink'
+              }`}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {visiblePatches.map((patch) => (
+            <button
+              key={patch.id}
+              type="button"
+              onClick={() => onPlacePatch(patch)}
+              title={`${patch.name} (${DEFAULT_UV_ZONES[patch.defaultZone]?.label ?? patch.defaultZone})`}
+              className="group flex flex-col items-center gap-1 rounded-md border border-hairline bg-surface px-1.5 py-2 text-center transition-colors hover:border-ink"
+            >
+              <img
+                src={patch.assetUrl}
+                alt={patch.name}
+                className="h-9 w-9 object-contain"
+              />
+              <span className="w-full truncate text-[10px] font-medium text-zinc-700">
+                {patch.name}
+              </span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Previously uploaded assets */}

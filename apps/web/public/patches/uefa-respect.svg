@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <circle cx="128" cy="128" r="118" fill="#0055A5" stroke="#FFFFFF" stroke-width="8"/>
+  <circle cx="128" cy="128" r="102" fill="none" stroke="#93C5FD" stroke-width="3" stroke-dasharray="8 6"/>
+  <text x="128" y="64" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="18" letter-spacing="2" fill="#93C5FD">UEFA</text>
+  <circle cx="104" cy="96" r="12" fill="#FFFFFF"/>
+  <circle cx="152" cy="96" r="12" fill="#FFFFFF"/>
+  <path d="M84 134c0-18 14-26 26-26 10 0 15 6 18 12 3-6 8-12 18-12 12 0 26 8 26 26 0 18-24 32-44 44-20-12-44-26-44-44z" fill="#FFFFFF" fill-opacity="0.92"/>
+  <rect x="42" y="182" width="172" height="32" rx="16" fill="#FFFFFF"/>
+  <text x="128" y="205" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="22" letter-spacing="2.5" fill="#0055A5">RESPECT</text>
+</svg>

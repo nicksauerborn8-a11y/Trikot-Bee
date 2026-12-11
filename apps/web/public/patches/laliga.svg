@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect x="14" y="14" width="228" height="228" rx="46" fill="#FF4B44"/>
+  <rect x="24" y="24" width="208" height="208" rx="38" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-opacity="0.9"/>
+  <path d="M62 66h28v76h38v26H62V66zm80 0h28v76h38v26h-66V66z" fill="#FFFFFF"/>
+  <text x="128" y="208" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="28" letter-spacing="3" fill="#FFFFFF">LALIGA</text>
+</svg>

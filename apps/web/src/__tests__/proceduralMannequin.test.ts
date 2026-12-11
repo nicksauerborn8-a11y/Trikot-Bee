@@ -198,4 +198,39 @@ describe('buildMannequinGroup', () => {
     const hipsPos = hips.geometry.getAttribute('position') as THREE.BufferAttribute;
     expect(hipsPos.count).toBeGreaterThan(1200);
   });
+
+  it('points both thumbs forward (+Z) symmetrically on short-sleeve and long-sleeve mannequins', () => {
+    const maxHandZ = (mesh: THREE.Mesh) => {
+      const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      let maxZ = -Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) < -0.45) {
+          if (pos.getZ(i) > maxZ) maxZ = pos.getZ(i);
+        }
+      }
+      return maxZ;
+    };
+
+    for (const cut of ['set-in', 'long-sleeve'] as const) {
+      const mannequin = buildMannequinGroup(cut, 'natural');
+      const leftMesh = mannequin.getObjectByName('mannequin_arm_left') as THREE.Mesh;
+      const rightMesh = mannequin.getObjectByName('mannequin_arm_right') as THREE.Mesh;
+      const leftMaxZ = maxHandZ(leftMesh);
+      const rightMaxZ = maxHandZ(rightMesh);
+
+      expect(leftMaxZ).toBeGreaterThan(0.10);
+      expect(rightMaxZ).toBeGreaterThan(0.10);
+      expect(Math.abs(leftMaxZ - rightMaxZ)).toBeLessThan(0.005);
+    }
+  });
+
+  it('applies custom shortsColor to mannequin_hips and preserves palette default when omitted', () => {
+    const customM = buildMannequinGroup('set-in', 'natural', '#DC2626');
+    const customHips = customM.getObjectByName('mannequin_hips') as THREE.Mesh;
+    expect((customHips.material as THREE.MeshPhysicalMaterial).color.getHexString()).toBe('dc2626');
+
+    const defaultM = buildMannequinGroup('set-in', 'natural');
+    const defaultHips = defaultM.getObjectByName('mannequin_hips') as THREE.Mesh;
+    expect((defaultHips.material as THREE.MeshPhysicalMaterial).color.getHexString()).toBe('17191f');
+  });
 });

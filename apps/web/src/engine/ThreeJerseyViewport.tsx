@@ -325,10 +325,24 @@ function JerseyScene({
   }, [stripeRibbonsGroup]);
 
   // Optional toggleable athletic sports mannequin
+  const shortsColorRef = useRef(config.shortsColor ?? '#17191F');
+  shortsColorRef.current = config.shortsColor ?? '#17191F';
+
   const mannequinGroup = useMemo(() => {
     if (loadedGltf || mannequinMode === 'none') return null;
-    return buildMannequinGroup(config.cut, mannequinMode);
+    return buildMannequinGroup(config.cut, mannequinMode, shortsColorRef.current);
   }, [config.cut, mannequinMode, loadedGltf]);
+
+  useEffect(() => {
+    if (!mannequinGroup) return;
+    const hips = mannequinGroup.getObjectByName('mannequin_hips') as THREE.Mesh | undefined;
+    if (hips?.material instanceof THREE.MeshPhysicalMaterial) {
+      const colorHex = config.shortsColor ?? '#17191F';
+      hips.material.color.set(colorHex);
+      hips.material.sheenColor.set(colorHex).lerp(new THREE.Color('#FFFFFF'), 0.35);
+      hips.material.needsUpdate = true;
+    }
+  }, [mannequinGroup, config.shortsColor]);
 
   useEffect(() => {
     return () => {

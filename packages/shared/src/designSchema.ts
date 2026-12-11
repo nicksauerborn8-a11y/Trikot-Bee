@@ -261,6 +261,7 @@ export const designConfigSchema = z.object({
   collarColor: hexColorSchema.default('#111111'),
   cuffColor: hexColorSchema.default('#111111'),
   sleeveColor: hexColorSchema.default('#F8F9FA'),
+  shortsColor: hexColorSchema.default('#17191F'),
   pattern: patternTypeSchema.default('solid'),
   patternScale: z.number().min(0.5).max(2.5).default(1),
   patternOpacity: z.number().min(0).max(1).default(0.95),
