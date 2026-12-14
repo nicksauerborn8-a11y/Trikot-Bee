@@ -2,25 +2,31 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   autoImportContestSchema,
+  castBracketVoteSchema,
   castVoteSchema,
   createContestSchema,
   designTimerContestSchema,
   spotlightContestSchema,
   startContestSchema,
   submitToContestSchema,
+  tournamentActionSchema,
   updateContestSchema,
 } from '@trikot-bee/shared';
 import {
+  advanceContestTournament,
   autoImportDesignsToContest,
+  castBracketVote,
   castContestVote,
   createContest,
   deleteContest,
   getContestDetail,
   getContestLeaderboard,
   listContests,
+  resetContestTournament,
   setContestDesignTimer,
   setContestSpotlight,
   startContest,
+  startContestTournament,
   submitDesignToContest,
   updateContest,
 } from '../../application/contestService.js';
@@ -175,3 +181,66 @@ contestRoutes.post(
     return c.json(result, 200);
   }
 );
+
+contestRoutes.post(
+  '/api/v1/contests/:id/tournament/start',
+  requireRole('MODERATOR', 'ADMIN'),
+  async (c) => {
+    const { id } = contestIdParams.parse({ id: c.req.param('id') });
+    const rawBody = await c.req.text();
+    let parsedBody: unknown = {};
+    if (rawBody.trim()) {
+      try {
+        parsedBody = JSON.parse(rawBody);
+      } catch {
+        throw new DomainError('BAD_REQUEST', 400, 'Ungültiges JSON.');
+      }
+    }
+    const input = tournamentActionSchema.parse(parsedBody);
+    const result = await startContestTournament(c.get('db'), id, input);
+    return c.json(result, 200);
+  }
+);
+
+contestRoutes.post(
+  '/api/v1/contests/:id/tournament/advance',
+  requireRole('MODERATOR', 'ADMIN'),
+  async (c) => {
+    const { id } = contestIdParams.parse({ id: c.req.param('id') });
+    const rawBody = await c.req.text();
+    let parsedBody: unknown = {};
+    if (rawBody.trim()) {
+      try {
+        parsedBody = JSON.parse(rawBody);
+      } catch {
+        throw new DomainError('BAD_REQUEST', 400, 'Ungültiges JSON.');
+      }
+    }
+    const input = tournamentActionSchema.parse(parsedBody);
+    const result = await advanceContestTournament(c.get('db'), id, input);
+    return c.json(result, 200);
+  }
+);
+
+contestRoutes.post(
+  '/api/v1/contests/:id/tournament/reset',
+  requireRole('MODERATOR', 'ADMIN'),
+  async (c) => {
+    const { id } = contestIdParams.parse({ id: c.req.param('id') });
+    const result = await resetContestTournament(c.get('db'), id);
+    return c.json(result, 200);
+  }
+);
+
+contestRoutes.post('/api/v1/contests/:id/bracket-vote', requireAuth, async (c) => {
+  const { id } = contestIdParams.parse({ id: c.req.param('id') });
+  const input = castBracketVoteSchema.parse(await c.req.json());
+  const result = await castBracketVote(
+    c.get('db'),
+    c.env.trikot_bee_db,
+    id,
+    c.get('authUser')!.sub,
+    input
+  );
+  return c.json(result, 200);
+});

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AutoImportContestInput,
+  CastBracketVoteInput,
   CastVoteInput,
   ContestDTO,
   ContestSubmissionDTO,
@@ -15,10 +16,12 @@ import type {
   StartContestInput,
   SubmitToContestInput,
   TemplateDTO,
+  TournamentActionInput,
   UpdateContestInput,
   UpdateDesignInput,
   UserAssetDTO,
   UserDTO,
+  VoteRating,
 } from '@trikot-bee/shared';
 import { apiFetch } from './client';
 import { useAuthStore } from '../stores/authStore';
@@ -343,8 +346,8 @@ export function useSubmitToContestMutation(contestId: string) {
 export function useCastVoteMutation(contestId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: CastVoteInput) =>
-      apiFetch<{ votesUsed: number; maxVotes: number }>(
+    mutationFn: (input: { submissionId: string; rating?: VoteRating; weight?: 1 } | CastVoteInput) =>
+      apiFetch<{ votesUsed: number; maxVotes: number; rating?: VoteRating }>(
         `/api/v1/contests/${contestId}/vote`,
         {
           method: 'POST',
@@ -354,6 +357,75 @@ export function useCastVoteMutation(contestId: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
       void qc.invalidateQueries({ queryKey: queryKeys.leaderboard(contestId) });
+    },
+  });
+}
+
+export function useStartTournamentMutation(contestId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Partial<TournamentActionInput> = {}) =>
+      apiFetch<{ contest: ContestDTO; serverNow: string }>(
+        `/api/v1/contests/${contestId}/tournament/start`,
+        {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
+    },
+  });
+}
+
+export function useAdvanceTournamentMutation(contestId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Partial<TournamentActionInput> = {}) =>
+      apiFetch<{ contest: ContestDTO; serverNow: string }>(
+        `/api/v1/contests/${contestId}/tournament/advance`,
+        {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.leaderboard(contestId) });
+    },
+  });
+}
+
+export function useResetTournamentMutation(contestId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiFetch<{ contest: ContestDTO; serverNow: string }>(
+        `/api/v1/contests/${contestId}/tournament/reset`,
+        { method: 'POST' }
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
+    },
+  });
+}
+
+export function useCastBracketVoteMutation(contestId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CastBracketVoteInput) =>
+      apiFetch<{ matchId: string; votesA: number; votesB: number; chosenSubmissionId: string }>(
+        `/api/v1/contests/${contestId}/bracket-vote`,
+        {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
     },
   });
 }

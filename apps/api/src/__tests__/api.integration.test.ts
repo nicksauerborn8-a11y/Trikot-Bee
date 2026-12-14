@@ -1614,4 +1614,292 @@ describe('API Integration (Hono + D1 + R2)', () => {
     };
     expect(stoppedJson.contest.designTimer).toBeNull();
   });
+
+  it('supports 3-tier Christmas rating votes (bad/good/super) and 1-pass Showcase -> Winners & Losers Bracket 1v1 duels', async () => {
+    const { env } = createTestEnv({ seed: true });
+    const app = createApp();
+
+    const templatesRes = await app.request('/api/v1/templates', {}, env);
+    const templateId = ((await templatesRes.json()) as { templates: Array<{ id: string }> })
+      .templates[0]!.id;
+
+    const adminLogin = await app.request(
+      '/api/v1/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'admin@trikot-bee.local', password: 'Admin1234!' }),
+      },
+      env
+    );
+    const adminCookies = extractCookies(adminLogin);
+
+    const regAndDesign = async (username: string, color: string) => {
+      const reg = await app.request(
+        '/api/v1/auth/register',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username,
+            email: `${username}@example.com`,
+            password: 'Password123!',
+          }),
+        },
+        env
+      );
+      const cookies = extractCookies(reg);
+      const designRes = await app.request(
+        '/api/v1/designs',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(cookies) },
+          body: JSON.stringify({
+            templateId,
+            title: `Trikot ${username}`,
+            configJson: { ...DEFAULT_DESIGN_CONFIG, baseColor: color },
+            previewFrontDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(160, 160)),
+            previewBackDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(160, 160)),
+            isPublic: true,
+          }),
+        },
+        env
+      );
+      const designId = ((await designRes.json()) as { design: { id: string } }).design.id;
+      return { cookies, designId };
+    };
+
+    const p1 = await regAndDesign('xmas1', '#B91C1C');
+    const p2 = await regAndDesign('xmas2', '#065F46');
+    const p3 = await regAndDesign('xmas3', '#1E3A8A');
+    const p4 = await regAndDesign('xmas4', '#EAB308');
+
+    const now = Date.now();
+    const day = 86_400_000;
+    const cRes = await app.request(
+      '/api/v1/contests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({
+          title: 'Weihnachts Bracket Cup',
+          description: '1 Durchlauf + Gewinner & Verlierer Bracket',
+          submissionStart: new Date(now - day).toISOString(),
+          votingStart: new Date(now + day).toISOString(),
+          votingEnd: new Date(now + 2 * day).toISOString(),
+          maxVotesPerUser: 1,
+          allowSelfVote: false,
+        }),
+      },
+      env
+    );
+    const { contest } = (await cRes.json()) as { contest: { id: string } };
+
+    const submitFor = async (player: { cookies: Record<string, string>; designId: string }) => {
+      const r = await app.request(
+        `/api/v1/contests/${contest.id}/submit`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(player.cookies) },
+          body: JSON.stringify({ designId: player.designId }),
+        },
+        env
+      );
+      expect(r.status).toBe(201);
+      return ((await r.json()) as { submission: { id: string } }).submission.id;
+    };
+
+    const s1 = await submitFor(p1);
+    const s2 = await submitFor(p2);
+    const s3 = await submitFor(p3);
+    const s4 = await submitFor(p4);
+
+    // Start 1-pass Tournament Showcase (auto-transitions into VOTING phase)
+    const startRes = await app.request(
+      `/api/v1/contests/${contest.id}/tournament/start`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ durationSec: 25 }),
+      },
+      env
+    );
+    expect(startRes.status).toBe(200);
+    const startBody = (await startRes.json()) as {
+      contest: {
+        phase: string;
+        spotlight: { submissionId: string } | null;
+        tournament: { stage: string; showcaseQueue: string[]; showcaseIndex: number } | null;
+      };
+    };
+    expect(startBody.contest.phase).toBe('VOTING');
+    expect(startBody.contest.tournament?.stage).toBe('SHOWCASE');
+    expect(startBody.contest.tournament?.showcaseQueue).toHaveLength(4);
+    expect(startBody.contest.tournament?.showcaseIndex).toBe(0);
+
+    // Admin rates all 4 jerseys using bad (1), good (2), super (3) — exceeds maxVotesPerUser=1 cleanly
+    const rate = async (submissionId: string, rating: 'bad' | 'good' | 'super') => {
+      const res = await app.request(
+        `/api/v1/contests/${contest.id}/vote`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+          body: JSON.stringify({ submissionId, rating }),
+        },
+        env
+      );
+      expect(res.status).toBe(201);
+    };
+    await rate(s1, 'super'); // 3 pts
+    await rate(s2, 'good'); // 2 pts
+    await rate(s3, 'bad'); // 1 pt
+    await rate(s4, 'super'); // 3 pts (plus extra super from p1/p2/p3 so clear ranking)
+
+    const p1RateS4 = await app.request(
+      `/api/v1/contests/${contest.id}/vote`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(p1.cookies) },
+        body: JSON.stringify({ submissionId: s4, rating: 'super' }),
+      },
+      env
+    );
+    expect(p1RateS4.status).toBe(201);
+
+    // Tampered weight without rating still rejected
+    const badWeight = await app.request(
+      `/api/v1/contests/${contest.id}/vote`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(p2.cookies) },
+        body: JSON.stringify({ submissionId: s2, weight: 3 }),
+      },
+      env
+    );
+    expect(badWeight.status).toBe(400);
+
+    // Leaderboard reflects rating points and breakdown (s4: 6, s1: 3, s2: 2, s3: 1)
+    const lbRes = await app.request(`/api/v1/contests/${contest.id}/leaderboard`, {}, env);
+    const lbBody = (await lbRes.json()) as {
+      entries: Array<{
+        submissionId: string;
+        totalPoints: number;
+        ratingBreakdown?: { bad: number; good: number; super: number };
+      }>;
+    };
+    expect(lbBody.entries.map((e) => e.submissionId)).toEqual([s4, s1, s2, s3]);
+    expect(lbBody.entries[0]?.totalPoints).toBe(6);
+    expect(lbBody.entries[0]?.ratingBreakdown).toEqual({ bad: 0, good: 0, super: 2 });
+
+    // Advance showcase 3 times (indices 1, 2, 3), then 4th advance splits into Winners & Losers Brackets
+    for (let idx = 1; idx <= 3; idx++) {
+      const adv = await app.request(
+        `/api/v1/contests/${contest.id}/tournament/advance`,
+        { method: 'POST', headers: { Cookie: cookieHeader(adminCookies) } },
+        env
+      );
+      expect(adv.status).toBe(200);
+      const b = (await adv.json()) as { contest: { tournament: { stage: string; showcaseIndex: number } } };
+      expect(b.contest.tournament.stage).toBe('SHOWCASE');
+      expect(b.contest.tournament.showcaseIndex).toBe(idx);
+    }
+
+    const toBracket = await app.request(
+      `/api/v1/contests/${contest.id}/tournament/advance`,
+      { method: 'POST', headers: { Cookie: cookieHeader(adminCookies) } },
+      env
+    );
+    expect(toBracket.status).toBe(200);
+    const bracketBody = (await toBracket.json()) as {
+      contest: {
+        spotlight: unknown;
+        tournament: {
+          stage: string;
+          activeMatchId: string;
+          matches: Array<{ id: string; side: string; submissionAId: string; submissionBId: string }>;
+        };
+      };
+    };
+    expect(bracketBody.contest.spotlight).toBeNull();
+    expect(bracketBody.contest.tournament.stage).toBe('BRACKET');
+    // First match is Losers Bracket (s2 vs s3)
+    expect(bracketBody.contest.tournament.activeMatchId).toBe('losers-r1-m0');
+
+    // Players vote in Losers duel (s3 beats s2 2-1 -> upsert overwrite tested too)
+    await app.request(
+      `/api/v1/contests/${contest.id}/bracket-vote`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(p1.cookies) },
+        body: JSON.stringify({ matchId: 'losers-r1-m0', submissionId: s2 }),
+      },
+      env
+    );
+    // p1 switches mind -> updates vote cleanly via UPSERT
+    await app.request(
+      `/api/v1/contests/${contest.id}/bracket-vote`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(p1.cookies) },
+        body: JSON.stringify({ matchId: 'losers-r1-m0', submissionId: s3 }),
+      },
+      env
+    );
+    await app.request(
+      `/api/v1/contests/${contest.id}/bracket-vote`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(p4.cookies) },
+        body: JSON.stringify({ matchId: 'losers-r1-m0', submissionId: s3 }),
+      },
+      env
+    );
+
+    // Advance Losers duel -> opens Winners Final (s4 vs s1)
+    const afterLosers = await app.request(
+      `/api/v1/contests/${contest.id}/tournament/advance`,
+      { method: 'POST', headers: { Cookie: cookieHeader(adminCookies) } },
+      env
+    );
+    const afterLosersJson = (await afterLosers.json()) as {
+      contest: {
+        tournament: { stage: string; activeMatchId: string; losersChampionId: string };
+      };
+    };
+    expect(afterLosersJson.contest.tournament.stage).toBe('BRACKET');
+    expect(afterLosersJson.contest.tournament.losersChampionId).toBe(s3);
+    expect(afterLosersJson.contest.tournament.activeMatchId).toBe('winners-r1-m0');
+
+    // Vote in Winners Final (s1 wins over s4 2-0)
+    for (const voter of [p2.cookies, p3.cookies]) {
+      await app.request(
+        `/api/v1/contests/${contest.id}/bracket-vote`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(voter) },
+          body: JSON.stringify({ matchId: 'winners-r1-m0', submissionId: s1 }),
+        },
+        env
+      );
+    }
+
+    // Advance final -> FINISHED with both winnersChampionId & losersChampionId
+    const finishedRes = await app.request(
+      `/api/v1/contests/${contest.id}/tournament/advance`,
+      { method: 'POST', headers: { Cookie: cookieHeader(adminCookies) } },
+      env
+    );
+    const finishedJson = (await finishedRes.json()) as {
+      contest: {
+        tournament: {
+          stage: string;
+          winnersChampionId: string;
+          losersChampionId: string;
+        };
+      };
+    };
+    expect(finishedJson.contest.tournament.stage).toBe('FINISHED');
+    expect(finishedJson.contest.tournament.losersChampionId).toBe(s3);
+    expect(finishedJson.contest.tournament.winnersChampionId).toBe(s1);
+  });
 });

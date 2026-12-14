@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   Award,
-  Check,
   Pencil,
   Play,
   Plus,
@@ -9,9 +8,9 @@ import {
   Send,
   Snowflake,
   Sparkles,
-  ThumbsUp,
   Timer,
   Trash2,
+  Trophy,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -20,10 +19,13 @@ import type {
   ContestPhase,
   ContestSubmissionDTO,
   TemplateDTO,
+  VoteRating,
 } from '@trikot-bee/shared';
 import { ApiError } from '../../api/client';
 import {
+  useAdvanceTournamentMutation,
   useAutoImportContestMutation,
+  useCastBracketVoteMutation,
   useCastVoteMutation,
   useContestDetail,
   useContestLeaderboard,
@@ -31,9 +33,11 @@ import {
   useCreateContestMutation,
   useDeleteContestMutation,
   useMyDesigns,
+  useResetTournamentMutation,
   useSetContestDesignTimerMutation,
   useSetContestSpotlightMutation,
   useStartContestMutation,
+  useStartTournamentMutation,
   useSubmitToContestMutation,
   useTemplates,
   useUpdateContestMutation,
@@ -42,12 +46,15 @@ import { useAuthStore } from '../../stores/authStore';
 import { useEditorStore } from '../../stores/editorStore';
 import {
   CreationCountdownBanner,
+  FestiveRatingBar,
   FestiveSnowOverlay,
   KahootChristmasPodium,
   KahootSpotlightStage,
   SubmissionCelebrationBanner,
   VoteBurstEffect,
 } from './ContestFestiveEffects';
+import { InteractiveJerseyPreview3D } from './InteractiveJerseyPreview3D';
+import { TournamentBracketStage } from './TournamentBracketStage';
 
 const PHASE_STYLES: Record<ContestPhase, { label: string; dot: string }> = {
   UPCOMING: { label: 'Angekündigt', dot: 'bg-zinc-400' },
@@ -89,10 +96,10 @@ function SubmissionCard({
   canVote,
   isSelf,
   allowSelfVote,
-  votesRemaining,
   isVotingPending,
   voteBurstKey,
-  onVote,
+  onRate,
+  onInspect3D,
   canControlSpotlight,
   isSpotlightActive,
   isSpotlightPending,
@@ -103,10 +110,10 @@ function SubmissionCard({
   canVote: boolean;
   isSelf: boolean;
   allowSelfVote: boolean;
-  votesRemaining: number;
   isVotingPending: boolean;
   voteBurstKey: number;
-  onVote: () => void;
+  onRate: (rating: VoteRating) => void;
+  onInspect3D: () => void;
   canControlSpotlight?: boolean;
   isSpotlightActive?: boolean;
   isSpotlightPending?: boolean;
@@ -138,14 +145,23 @@ function SubmissionCard({
           alt={submission.title}
           className="h-full w-full object-contain p-3"
         />
-        <button
-          type="button"
-          onClick={() => setShowBack((s) => !s)}
-          className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-full border border-hairline bg-white/90 px-2.5 py-1 text-[10px] font-medium text-zinc-600 hover:text-ink"
-        >
-          <RotateCw className="h-2.5 w-2.5" />
-          {showBack ? 'Hinten' : 'Vorne'}
-        </button>
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
+          <button
+            type="button"
+            onClick={onInspect3D}
+            className="inline-flex items-center gap-1 rounded-full border border-ink/15 bg-ink px-2.5 py-1 text-[10px] font-semibold text-white shadow-sm hover:opacity-85"
+          >
+            <RotateCw className="h-2.5 w-2.5" />
+            3D drehen
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowBack((s) => !s)}
+            className="inline-flex items-center gap-1 rounded-full border border-hairline bg-white/90 px-2.5 py-1 text-[10px] font-medium text-zinc-600 hover:text-ink"
+          >
+            {showBack ? 'Hinten' : 'Vorne'}
+          </button>
+        </div>
       </div>
 
       <div className="space-y-2.5 border-t border-hairline p-3.5">
@@ -170,33 +186,18 @@ function SubmissionCard({
             <Timer className="h-3 w-3" />
             {isSpotlightActive
               ? `Countdown neu (${spotlightDuration ?? 30}s)`
-              : `Countdown starten (${spotlightDuration ?? 30}s)`}
+              : `Einzel-Spotlight (${spotlightDuration ?? 30}s)`}
           </button>
         )}
 
         {canVote && (
-          <div>
-            {submission.hasVoted ? (
-              <div className="animate-kahoot-pop flex items-center justify-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-50 py-1.5 text-[11px] font-semibold text-emerald-700">
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
-                Stimme abgegeben ⭐
-              </div>
-            ) : selfBlocked ? (
-              <div className="rounded-md border border-hairline py-1.5 text-center text-[11px] text-zinc-400">
-                Eigene Einreichung
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={votesRemaining <= 0 || isVotingPending}
-                onClick={() => onVote()}
-                className="flex w-full items-center justify-center gap-1.5 rounded-md bg-gradient-to-r from-emerald-700 to-emerald-600 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-transform hover:scale-[1.02] active:scale-95 disabled:opacity-40"
-              >
-                <ThumbsUp className="h-3 w-3" />
-                Abstimmen 🎄
-              </button>
-            )}
-          </div>
+          <FestiveRatingBar
+            hasVoted={submission.hasVoted}
+            myRating={submission.myRating}
+            isSelfBlocked={selfBlocked}
+            disabled={isVotingPending}
+            onRate={onRate}
+          />
         )}
       </div>
     </article>
@@ -238,6 +239,7 @@ function ContestDetailView({
   canDelete,
   onEdit,
   onDelete,
+  onOpenStudio,
   onBack,
 }: {
   contestId: string;
@@ -245,6 +247,7 @@ function ContestDetailView({
   canDelete: boolean;
   onEdit: (contest: ContestDTO) => void;
   onDelete: (contest: ContestDTO) => void;
+  onOpenStudio?: () => void;
   onBack: () => void;
 }) {
   const user = useAuthStore((s) => s.user);
@@ -252,6 +255,7 @@ function ContestDetailView({
   const isEditorDirty = useEditorStore((s) => s.isDirty);
 
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
+  const [inspectSubmission, setInspectSubmission] = useState<ContestSubmissionDTO | null>(null);
   const [selectedDesignId, setSelectedDesignId] = useState('');
   const [viewMode, setViewMode] = useState<'entries' | 'leaderboard'>('entries');
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -272,6 +276,10 @@ function ContestDetailView({
   const autoImportMutation = useAutoImportContestMutation(contestId);
   const spotlightMutation = useSetContestSpotlightMutation(contestId);
   const designTimerMutation = useSetContestDesignTimerMutation(contestId);
+  const startTournamentMutation = useStartTournamentMutation(contestId);
+  const advanceTournamentMutation = useAdvanceTournamentMutation(contestId);
+  const resetTournamentMutation = useResetTournamentMutation(contestId);
+  const bracketVoteMutation = useCastBracketVoteMutation(contestId);
 
   useEffect(() => {
     if (detail.data?.serverNow) {
@@ -302,8 +310,8 @@ function ContestDetailView({
     );
   }
 
-  const { contest, submissions, myVotesUsed, mySubmissionId } = detail.data;
-  const votesRemaining = Math.max(0, contest.maxVotesPerUser - myVotesUsed);
+  const { contest, submissions, mySubmissionId } = detail.data;
+  const activeTournament = contest.tournament ?? null;
 
   const eligibleDesigns = (myDesigns.data ?? []).filter(
     (d) =>
@@ -340,15 +348,61 @@ function ContestDetailView({
     }
   };
 
-  const handleVote = async (submissionId: string) => {
+  const handleRate = async (submissionId: string, rating: VoteRating) => {
     if (!user) {
       openAuthModal();
       return;
     }
     try {
-      await voteMutation.mutateAsync({ submissionId, weight: 1 });
+      await voteMutation.mutateAsync({ submissionId, rating });
       setVoteBursts((prev) => ({ ...prev, [submissionId]: (prev[submissionId] ?? 0) + 1 }));
-      setFeedback('Stimme gezählt! ⭐');
+      const label =
+        rating === 'super' ? '⭐ Super (+3)' : rating === 'good' ? '🎄 Gut (+2)' : '🥶 Schlecht (+1)';
+      setFeedback(`Bewertung gezählt: ${label}`);
+    } catch (err) {
+      setFeedback((err as Error).message);
+    }
+  };
+
+  const handleStartTournament = async () => {
+    try {
+      await startTournamentMutation.mutateAsync({ durationSec: spotlightDuration });
+      setFeedback('Turnier gestartet: Alle Trikots laufen jetzt einmal durch, danach folgen Gewinner- & Verlierer-Bracket!');
+    } catch (err) {
+      setFeedback((err as Error).message);
+    }
+  };
+
+  const handleAdvanceTournament = async () => {
+    try {
+      const res = await advanceTournamentMutation.mutateAsync({ durationSec: spotlightDuration });
+      if (res.contest.tournament?.stage === 'BRACKET') {
+        setFeedback('Gewinner- & Verlierer-Bracket eröffnet! Dreht beide Trikots in 3D & stimmt ab!');
+      } else if (res.contest.tournament?.stage === 'FINISHED') {
+        setFeedback('🏆 Beide Bracket-Sieger wurden gekürt!');
+      }
+    } catch (err) {
+      setFeedback((err as Error).message);
+    }
+  };
+
+  const handleResetTournament = async () => {
+    try {
+      await resetTournamentMutation.mutateAsync();
+      setFeedback('Turnier zurückgesetzt.');
+    } catch (err) {
+      setFeedback((err as Error).message);
+    }
+  };
+
+  const handleVoteBracketMatch = async (matchId: string, submissionId: string) => {
+    if (!user) {
+      openAuthModal();
+      return;
+    }
+    try {
+      await bracketVoteMutation.mutateAsync({ matchId, submissionId });
+      setFeedback('Deine Duell-Stimme wurde gezählt! ⭐');
     } catch (err) {
       setFeedback((err as Error).message);
     }
@@ -460,6 +514,17 @@ function ContestDetailView({
                 </button>
               );
             })()}
+          {canEdit && submissions.length >= 2 && !activeTournament && (
+            <button
+              type="button"
+              disabled={startTournamentMutation.isPending}
+              onClick={() => void handleStartTournament()}
+              className="inline-flex items-center gap-1.5 rounded-md bg-gradient-to-r from-emerald-700 to-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              {startTournamentMutation.isPending ? 'Startet…' : 'Turnier starten (Durchlauf → Brackets)'}
+            </button>
+          )}
           {canEdit && (
             <button
               type="button"
@@ -536,22 +601,51 @@ function ContestDetailView({
           )}
 
           {contest.phase === 'VOTING' && user && (
-            <div className="flex items-center gap-2.5 rounded-md border border-emerald-500/30 bg-emerald-50/70 px-3 py-2 font-mono text-[11px] font-semibold text-emerald-900">
-              <span>Stimmen übrig: {votesRemaining} / {contest.maxVotesPerUser}</span>
-              <span className="flex gap-1">
-                {Array.from({ length: contest.maxVotesPerUser }).map((_, i) => (
-                  <span
-                    key={i}
-                    className={`h-2 w-2 rounded-full ${
-                      i < votesRemaining ? 'bg-emerald-600' : 'bg-zinc-300'
-                    }`}
-                  />
-                ))}
-              </span>
+            <div className="flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-50/70 px-3 py-2 text-[11px] font-semibold text-emerald-900">
+              <span>Bewertung: 🥶 1 · 🎄 2 · ⭐ 3</span>
             </div>
           )}
         </div>
       </div>
+
+      {/* Prominent User Self-Submission Callout during SUBMISSION */}
+      {contest.phase === 'SUBMISSION' && !mySubmissionId && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-600/30 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-4">
+          <div className="space-y-0.5">
+            <h2 className="text-xs font-bold text-ink">
+              🎄 Eigenes Trikot in den Wettbewerb hinzufügen
+            </h2>
+            <p className="text-[11px] text-zinc-600">
+              Wähle deinen gespeicherten Entwurf aus oder gestalte jetzt schnell ein Trikot im 3D-Studio.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenStudio && (
+              <button
+                type="button"
+                onClick={onOpenStudio}
+                className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-white px-3 py-2 text-xs font-medium text-ink hover:border-ink"
+              >
+                Im 3D-Studio gestalten
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  openAuthModal();
+                  return;
+                }
+                setSubmitModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-600"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Mein Trikot hinzufügen
+            </button>
+          </div>
+        </div>
+      )}
 
       {celebrationTitle && (
         <SubmissionCelebrationBanner
@@ -582,31 +676,72 @@ function ContestDetailView({
         />
       )}
 
+      {(activeTournament?.stage === 'BRACKET' || activeTournament?.stage === 'FINISHED') && (
+        <TournamentBracketStage
+          tournament={activeTournament}
+          submissions={submissions}
+          clockOffsetMs={clockOffsetMs}
+          canVote={contest.phase === 'VOTING'}
+          allowSelfVote={contest.allowSelfVote}
+          currentUserId={user?.id}
+          isVotePending={bracketVoteMutation.isPending}
+          canControl={canEdit}
+          isControlPending={
+            advanceTournamentMutation.isPending || resetTournamentMutation.isPending
+          }
+          selectedDuration={spotlightDuration}
+          onChangeDuration={setSpotlightDuration}
+          onVoteMatch={(matchId, submissionId) => void handleVoteBracketMatch(matchId, submissionId)}
+          onAdvanceMatch={() => void handleAdvanceTournament()}
+          onResetTournament={() => void handleResetTournament()}
+        />
+      )}
+
       {contest.spotlight && activeSpotlightSub && (
         <KahootSpotlightStage
           submission={activeSpotlightSub}
-          submissionIndex={spotlightIdx}
-          totalSubmissions={submissions.length}
+          submissionIndex={
+            activeTournament?.stage === 'SHOWCASE' ? activeTournament.showcaseIndex : spotlightIdx
+          }
+          totalSubmissions={
+            activeTournament?.stage === 'SHOWCASE'
+              ? activeTournament.showcaseQueue.length
+              : submissions.length
+          }
           endsAt={contest.spotlight.endsAt}
           durationSec={contest.spotlight.durationSec}
           clockOffsetMs={clockOffsetMs}
           canVote={contest.phase === 'VOTING'}
           isSelf={Boolean(user && user.id === activeSpotlightSub.userId)}
           allowSelfVote={contest.allowSelfVote}
-          votesRemaining={votesRemaining}
           isVotingPending={voteMutation.isPending}
           canControl={canEdit}
-          isControlPending={spotlightMutation.isPending}
+          isControlPending={
+            spotlightMutation.isPending ||
+            advanceTournamentMutation.isPending ||
+            resetTournamentMutation.isPending
+          }
+          isTournamentShowcase={activeTournament?.stage === 'SHOWCASE'}
           selectedDuration={spotlightDuration}
           onChangeDuration={setSpotlightDuration}
-          onVote={() => void handleVote(activeSpotlightSub.id)}
+          onRate={(rating) => void handleRate(activeSpotlightSub.id, rating)}
           onRestart={() => void handleSetSpotlight(activeSpotlightSub.id, spotlightDuration)}
           onNext={() => {
+            if (activeTournament?.stage === 'SHOWCASE') {
+              void handleAdvanceTournament();
+              return;
+            }
             if (submissions.length < 2) return;
             const nextSub = submissions[(spotlightIdx + 1) % submissions.length];
             if (nextSub) void handleSetSpotlight(nextSub.id, spotlightDuration);
           }}
-          onStop={() => void handleSetSpotlight(null, spotlightDuration)}
+          onStop={() => {
+            if (activeTournament?.stage === 'SHOWCASE') {
+              void handleResetTournament();
+              return;
+            }
+            void handleSetSpotlight(null, spotlightDuration);
+          }}
         />
       )}
 
@@ -674,10 +809,10 @@ function ContestDetailView({
                 canVote={contest.phase === 'VOTING'}
                 isSelf={Boolean(user && user.id === sub.userId)}
                 allowSelfVote={contest.allowSelfVote}
-                votesRemaining={votesRemaining}
                 isVotingPending={voteMutation.isPending}
                 voteBurstKey={voteBursts[sub.id] ?? 0}
-                onVote={() => void handleVote(sub.id)}
+                onRate={(rating) => void handleRate(sub.id, rating)}
+                onInspect3D={() => setInspectSubmission(sub)}
                 canControlSpotlight={canEdit}
                 isSpotlightActive={contest.spotlight?.submissionId === sub.id}
                 isSpotlightPending={spotlightMutation.isPending}
@@ -725,7 +860,12 @@ function ContestDetailView({
                     @{row.username}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-zinc-600">
-                    {row.voteCount}
+                    <span>{row.voteCount}</span>
+                    {row.ratingBreakdown && (
+                      <span className="ml-2 text-[10px] text-zinc-400">
+                        (⭐{row.ratingBreakdown.super} 🎄{row.ratingBreakdown.good} 🥶{row.ratingBreakdown.bad})
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right font-mono font-semibold text-ink">
                     {row.totalPoints}
@@ -743,6 +883,44 @@ function ContestDetailView({
             </table>
           </div>
         </>
+      )}
+
+      {/* Interactive 3D Inspection Modal for any submitted card */}
+      {inspectSubmission && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          onClick={() => setInspectSubmission(null)}
+        >
+          <div
+            className="w-full max-w-xl rounded-xl border border-hairline bg-zinc-950 p-4 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-white">{inspectSubmission.title}</h2>
+                <p className="font-mono text-[11px] text-zinc-400">
+                  @{inspectSubmission.username}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectSubmission(null)}
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+                aria-label="Schließen"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <InteractiveJerseyPreview3D
+              config={inspectSubmission.frozenConfigJson}
+              title={inspectSubmission.title}
+              frontFallbackUrl={inspectSubmission.frozenPreviewFrontUrl}
+              backFallbackUrl={inspectSubmission.frozenPreviewBackUrl}
+              heightClass="h-80 sm:h-96"
+              defaultAutoRotate
+            />
+          </div>
+        </div>
       )}
 
       {/* Submit Design Modal */}
@@ -1156,7 +1334,7 @@ function ContestFormModal({
   );
 }
 
-export function ContestsPage() {
+export function ContestsPage({ onOpenStudio }: { onOpenStudio?: () => void } = {}) {
   const user = useAuthStore((s) => s.user);
   const [selectedContestId, setSelectedContestId] = useState<string | null>(null);
   const [formModal, setFormModal] = useState<{ open: boolean; contest: ContestDTO | null }>({
@@ -1204,6 +1382,7 @@ export function ContestsPage() {
             setDeleteError(null);
             setDeletingContest(contest);
           }}
+          onOpenStudio={onOpenStudio}
           onBack={() => setSelectedContestId(null)}
         />
       ) : (

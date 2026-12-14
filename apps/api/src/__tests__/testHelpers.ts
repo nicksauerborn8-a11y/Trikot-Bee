@@ -245,6 +245,11 @@ export function createTestEnv(options: { seed?: boolean } = {}): {
     'utf-8'
   );
   sqlite.exec(designTimerSql);
+  const bracketSql = fs.readFileSync(
+    path.join(MIGRATIONS_DIR, '0005_contest_ratings_brackets.sql'),
+    'utf-8'
+  );
+  sqlite.exec(bracketSql);
 
   if (options.seed) {
     const seedSql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0002_seed.sql'), 'utf-8');

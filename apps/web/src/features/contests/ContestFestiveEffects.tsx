@@ -1,6 +1,110 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { ContestDTO, ContestSubmissionDTO, LeaderboardEntryDTO } from '@trikot-bee/shared';
-import { Check, RotateCcw, Save, SkipForward, Sparkles, Square, ThumbsUp, Timer, X } from 'lucide-react';
+import type {
+  ContestDTO,
+  ContestSubmissionDTO,
+  LeaderboardEntryDTO,
+  VoteRating,
+} from '@trikot-bee/shared';
+import { Check, RotateCcw, Save, SkipForward, Sparkles, Square, Timer, Trophy, X } from 'lucide-react';
+import { InteractiveJerseyPreview3D } from './InteractiveJerseyPreview3D';
+
+export const CHRISTMAS_RATING_OPTIONS: ReadonlyArray<{
+  rating: VoteRating;
+  emoji: string;
+  label: string;
+  points: number;
+  lightBtnClass: string;
+  darkBtnClass: string;
+}> = [
+  {
+    rating: 'bad',
+    emoji: '🥶',
+    label: 'Schlecht',
+    points: 1,
+    lightBtnClass: 'border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100',
+    darkBtnClass: 'border-sky-400/35 bg-sky-950/60 text-sky-100 hover:bg-sky-900/70',
+  },
+  {
+    rating: 'good',
+    emoji: '🎄',
+    label: 'Gut',
+    points: 2,
+    lightBtnClass: 'border-emerald-400 bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
+    darkBtnClass: 'border-emerald-400/45 bg-emerald-900/60 text-emerald-50 hover:bg-emerald-800/80',
+  },
+  {
+    rating: 'super',
+    emoji: '⭐',
+    label: 'Super',
+    points: 3,
+    lightBtnClass: 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100',
+    darkBtnClass: 'border-amber-300/60 bg-gradient-to-r from-amber-400 to-yellow-300 text-zinc-950 hover:brightness-105',
+  },
+];
+
+export function FestiveRatingBar({
+  hasVoted,
+  myRating,
+  isSelfBlocked,
+  disabled,
+  dark = false,
+  onRate,
+}: {
+  hasVoted?: boolean;
+  myRating?: VoteRating | null;
+  isSelfBlocked: boolean;
+  disabled: boolean;
+  dark?: boolean;
+  onRate: (rating: VoteRating) => void;
+}) {
+  if (hasVoted) {
+    const picked = CHRISTMAS_RATING_OPTIONS.find((o) => o.rating === myRating);
+    return (
+      <div
+        className={`animate-kahoot-pop flex items-center justify-center gap-1.5 rounded-lg border py-2 text-[11px] font-bold ${
+          dark
+            ? 'border-emerald-400/40 bg-emerald-500/25 text-emerald-200'
+            : 'border-emerald-500/30 bg-emerald-50 text-emerald-700'
+        }`}
+      >
+        <Check className="h-3.5 w-3.5" />
+        {picked ? `Bewertet: ${picked.emoji} ${picked.label} (+${picked.points})` : 'Stimme abgegeben ⭐'}
+      </div>
+    );
+  }
+
+  if (isSelfBlocked) {
+    return (
+      <div
+        className={`rounded-lg border py-2 text-center text-[11px] ${
+          dark ? 'border-white/15 text-white/60' : 'border-hairline text-zinc-400'
+        }`}
+      >
+        Deine eigene Einreichung
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-3 gap-1.5">
+      {CHRISTMAS_RATING_OPTIONS.map((opt) => (
+        <button
+          key={opt.rating}
+          type="button"
+          disabled={disabled}
+          onClick={() => onRate(opt.rating)}
+          className={`flex flex-col items-center justify-center rounded-lg border px-1.5 py-2 text-center transition-transform hover:scale-[1.02] active:scale-95 disabled:opacity-40 ${
+            dark ? opt.darkBtnClass : opt.lightBtnClass
+          }`}
+        >
+          <span className="text-base leading-none">{opt.emoji}</span>
+          <span className="mt-1 text-[10px] font-bold leading-none">{opt.label}</span>
+          <span className="mt-0.5 font-mono text-[9px] opacity-75">+{opt.points}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const SNOWFLAKES = [
   { left: '4%', size: 13, dur: '11s', delay: '-2s', sym: '❄' },
@@ -302,13 +406,13 @@ export function KahootSpotlightStage({
   canVote,
   isSelf,
   allowSelfVote,
-  votesRemaining,
   isVotingPending,
   canControl,
   isControlPending,
+  isTournamentShowcase = false,
   selectedDuration,
   onChangeDuration,
-  onVote,
+  onRate,
   onRestart,
   onNext,
   onStop,
@@ -322,13 +426,13 @@ export function KahootSpotlightStage({
   canVote: boolean;
   isSelf: boolean;
   allowSelfVote: boolean;
-  votesRemaining: number;
   isVotingPending: boolean;
   canControl: boolean;
   isControlPending: boolean;
+  isTournamentShowcase?: boolean;
   selectedDuration: number;
   onChangeDuration: (sec: number) => void;
-  onVote: () => void;
+  onRate: (rating: VoteRating) => void;
   onRestart: () => void;
   onNext: () => void;
   onStop: () => void;
@@ -369,7 +473,7 @@ export function KahootSpotlightStage({
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600/90 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
               <span className="h-1.5 w-1.5 animate-ping rounded-full bg-white" />
-              Live Countdown · Trikot {submissionIndex + 1} / {totalSubmissions}
+              {isTournamentShowcase ? '1. Durchlauf' : 'Live Countdown'} · Trikot {submissionIndex + 1} / {totalSubmissions}
             </span>
             <span className="font-mono text-[10px] text-amber-200/90">
               für alle sichtbar
@@ -431,29 +535,17 @@ export function KahootSpotlightStage({
         />
       </div>
 
-      {/* Front & Back Large Showcase + Direct Vote */}
+      {/* Interactive 3D Rotatable Jersey Showcase + 3 Festive Ratings */}
       <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-3">
-        <div className="grid grid-cols-2 gap-3 md:col-span-2">
-          <div className="flex flex-col items-center rounded-lg border border-white/15 bg-white/10 p-2.5 backdrop-blur-sm">
-            <img
-              src={submission.frozenPreviewFrontUrl}
-              alt={`${submission.title} Vorne`}
-              className="h-44 w-full object-contain sm:h-52"
-            />
-            <span className="mt-1 font-mono text-[10px] uppercase tracking-wider text-white/70">
-              Vorne
-            </span>
-          </div>
-          <div className="flex flex-col items-center rounded-lg border border-white/15 bg-white/10 p-2.5 backdrop-blur-sm">
-            <img
-              src={submission.frozenPreviewBackUrl}
-              alt={`${submission.title} Hinten`}
-              className="h-44 w-full object-contain sm:h-52"
-            />
-            <span className="mt-1 font-mono text-[10px] uppercase tracking-wider text-white/70">
-              Hinten
-            </span>
-          </div>
+        <div className="md:col-span-2">
+          <InteractiveJerseyPreview3D
+            key={submission.id}
+            config={submission.frozenConfigJson}
+            title={submission.title}
+            frontFallbackUrl={submission.frozenPreviewFrontUrl}
+            backFallbackUrl={submission.frozenPreviewBackUrl}
+            heightClass="h-72 sm:h-80"
+          />
         </div>
 
         <div className="flex flex-col justify-between gap-3 rounded-lg border border-white/15 bg-black/25 p-4">
@@ -463,31 +555,19 @@ export function KahootSpotlightStage({
             </div>
           ) : (
             <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-center text-xs font-medium text-emerald-100">
-              Jetzt dieses Trikot bewerten &amp; abstimmen!
+              Trikot in 3D drehen &amp; weihnachtlich bewerten!
             </div>
           )}
 
           {canVote ? (
-            submission.hasVoted ? (
-              <div className="flex items-center justify-center gap-2 rounded-lg bg-emerald-500/25 py-3 text-xs font-bold text-emerald-200 ring-1 ring-emerald-400/40">
-                <Check className="h-4 w-4" />
-                Stimme abgegeben ⭐
-              </div>
-            ) : selfBlocked ? (
-              <div className="rounded-lg border border-white/15 py-2.5 text-center text-xs text-white/60">
-                Deine eigene Einreichung
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={votesRemaining <= 0 || isVotingPending}
-                onClick={onVote}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-300 py-3 text-xs font-extrabold text-zinc-950 shadow-lg transition-transform hover:scale-[1.02] active:scale-95 disabled:opacity-40"
-              >
-                <ThumbsUp className="h-4 w-4" />
-                Jetzt abstimmen 🎄⭐
-              </button>
-            )
+            <FestiveRatingBar
+              hasVoted={submission.hasVoted}
+              myRating={submission.myRating}
+              isSelfBlocked={selfBlocked}
+              disabled={isVotingPending}
+              dark
+              onRate={onRate}
+            />
           ) : (
             <p className="text-center text-[11px] text-white/70">
               Trikot wird gerade im Live-Spotlight präsentiert.
@@ -529,12 +609,25 @@ export function KahootSpotlightStage({
                 </button>
                 <button
                   type="button"
-                  disabled={isControlPending || totalSubmissions < 2}
+                  disabled={isControlPending || (!isTournamentShowcase && totalSubmissions < 2)}
                   onClick={onNext}
-                  className="inline-flex items-center justify-center gap-1 rounded bg-emerald-600 py-1.5 text-[10px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                  className={`inline-flex items-center justify-center gap-1 rounded py-1.5 text-[10px] font-bold text-white disabled:opacity-40 ${
+                    isTournamentShowcase && submissionIndex + 1 >= totalSubmissions
+                      ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
+                      : 'bg-emerald-600 hover:bg-emerald-500'
+                  }`}
                 >
-                  <SkipForward className="h-3 w-3" />
-                  Weiter
+                  {isTournamentShowcase && submissionIndex + 1 >= totalSubmissions ? (
+                    <>
+                      <Trophy className="h-3 w-3" />
+                      Brackets
+                    </>
+                  ) : (
+                    <>
+                      <SkipForward className="h-3 w-3" />
+                      Weiter
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"

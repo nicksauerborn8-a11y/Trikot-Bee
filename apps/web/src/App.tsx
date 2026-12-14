@@ -20,7 +20,9 @@ export function App() {
       {activeTab === 'gallery' && (
         <GalleryPage onOpenInEditor={() => setActiveTab('studio')} />
       )}
-      {activeTab === 'contests' && <ContestsPage />}
+      {activeTab === 'contests' && (
+        <ContestsPage onOpenStudio={() => setActiveTab('studio')} />
+      )}
 
       <AuthModal />
     </div>

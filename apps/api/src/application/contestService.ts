@@ -1,17 +1,26 @@
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import {
+  RATING_POINTS,
+  buildSplitBrackets,
+  createShowcaseTournament,
   getContestPhase,
+  pickNextPlayableMatch,
+  resolveBracketMatch,
   type AutoImportContestInput,
+  type CastBracketVoteInput,
   type CastVoteInput,
   type ContestDTO,
   type ContestSubmissionDTO,
+  type ContestTournamentState,
   type CreateContestInput,
   type DesignTimerContestInput,
   type LeaderboardEntryDTO,
   type SpotlightContestInput,
   type StartContestInput,
   type SubmitToContestInput,
+  type TournamentActionInput,
   type UpdateContestInput,
+  type VoteRating,
 } from '@trikot-bee/shared';
 import {
   assertCanVoteOnSubmission,
@@ -22,6 +31,7 @@ import {
 import { DomainError } from '../domain/errors.js';
 import type { AppDb } from '../infrastructure/db/index.js';
 import {
+  contestBracketVotes,
   contests,
   contestSubmissions,
   contestVotes,
@@ -47,10 +57,58 @@ function isUniqueConstraintError(err: unknown): boolean {
   return false;
 }
 
+function weightToRating(weight: number): VoteRating | null {
+  if (weight === 1) return 'bad';
+  if (weight === 2) return 'good';
+  if (weight === 3) return 'super';
+  return null;
+}
+
+function hydrateTournamentMatches(
+  tournament: ContestTournamentState | null | undefined,
+  bracketVoteRows: Array<{ matchId: string; voterId: string; chosenSubmissionId: string }>,
+  requesterId?: string
+): ContestTournamentState | null {
+  if (!tournament) return null;
+
+  const byMatch = new Map<
+    string,
+    Array<{ voterId: string; chosenSubmissionId: string }>
+  >();
+  for (const row of bracketVoteRows) {
+    const arr = byMatch.get(row.matchId) ?? [];
+    arr.push({ voterId: row.voterId, chosenSubmissionId: row.chosenSubmissionId });
+    byMatch.set(row.matchId, arr);
+  }
+
+  return {
+    ...tournament,
+    matches: tournament.matches.map((m) => {
+      const votes = byMatch.get(m.id) ?? [];
+      const votesA = m.submissionAId
+        ? votes.filter((v) => v.chosenSubmissionId === m.submissionAId).length
+        : 0;
+      const votesB = m.submissionBId
+        ? votes.filter((v) => v.chosenSubmissionId === m.submissionBId).length
+        : 0;
+      const myVote = requesterId
+        ? votes.find((v) => v.voterId === requesterId)?.chosenSubmissionId ?? null
+        : null;
+      return {
+        ...m,
+        votesA: m.winnerId && votes.length === 0 ? m.votesA : votesA,
+        votesB: m.winnerId && votes.length === 0 ? m.votesB : votesB,
+        myVoteSubmissionId: myVote,
+      };
+    }),
+  };
+}
+
 function toContestDTO(
   row: typeof contests.$inferSelect,
   submissionCount: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  hydratedTournament?: ContestTournamentState | null
 ): ContestDTO {
   return {
     id: row.id,
@@ -87,6 +145,7 @@ function toContestDTO(
             durationSec: row.designDurationSec,
           }
         : null,
+    tournament: hydratedTournament !== undefined ? hydratedTournament : row.tournamentJson ?? null,
   };
 }
 
@@ -170,9 +229,13 @@ export async function getContestDetail(
     .orderBy(contestSubmissions.submittedAt);
 
   const votedSet = new Set<string>();
+  const ratingMap = new Map<string, VoteRating>();
   if (requesterId) {
     const myVotes = await db
-      .select({ submissionId: contestVotes.submissionId })
+      .select({
+        submissionId: contestVotes.submissionId,
+        weight: contestVotes.weight,
+      })
       .from(contestVotes)
       .where(
         and(
@@ -182,15 +245,34 @@ export async function getContestDetail(
       );
     for (const v of myVotes) {
       votedSet.add(v.submissionId);
+      const r = weightToRating(Number(v.weight));
+      if (r) ratingMap.set(v.submissionId, r);
     }
   }
+
+  const bracketVoteRows = contestRow.tournamentJson
+    ? await db
+        .select({
+          matchId: contestBracketVotes.matchId,
+          voterId: contestBracketVotes.voterId,
+          chosenSubmissionId: contestBracketVotes.chosenSubmissionId,
+        })
+        .from(contestBracketVotes)
+        .where(eq(contestBracketVotes.contestId, contestId))
+    : [];
+
+  const hydratedTournament = hydrateTournamentMatches(
+    contestRow.tournamentJson,
+    bracketVoteRows,
+    requesterId
+  );
 
   const mySubmission = requesterId
     ? submissionRows.find((s) => s.submission.userId === requesterId)?.submission.id ?? null
     : null;
 
   return {
-    contest: toContestDTO(contestRow, submissionRows.length),
+    contest: toContestDTO(contestRow, submissionRows.length, new Date(), hydratedTournament),
     submissions: submissionRows.map((r) => ({
       id: r.submission.id,
       contestId: r.submission.contestId,
@@ -205,6 +287,7 @@ export async function getContestDetail(
         buildMediaUrl(r.submission.frozenPreviewBackKey, publicApiUrl) ?? '',
       submittedAt: r.submission.submittedAt,
       hasVoted: requesterId ? votedSet.has(r.submission.id) : false,
+      myRating: requesterId ? ratingMap.get(r.submission.id) ?? null : null,
     })),
     myVotesUsed: votedSet.size,
     mySubmissionId: mySubmission,
@@ -560,7 +643,7 @@ export async function castContestVote(
   contestId: string,
   voterId: string,
   input: CastVoteInput
-): Promise<{ votesUsed: number; maxVotes: number }> {
+): Promise<{ votesUsed: number; maxVotes: number; rating?: VoteRating }> {
   const [contest] = await db
     .select()
     .from(contests)
@@ -603,6 +686,40 @@ export async function castContestVote(
 
   const voteId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
+
+  if (input.rating) {
+    const serverWeight = RATING_POINTS[input.rating];
+    try {
+      await db.insert(contestVotes).values({
+        id: voteId,
+        contestId,
+        submissionId: input.submissionId,
+        voterId,
+        weight: serverWeight,
+        createdAt,
+      });
+    } catch (err: unknown) {
+      if (isUniqueConstraintError(err)) {
+        throw new DomainError(
+          'DUPLICATE_VOTE',
+          409,
+          'Du hast dieses Trikot bereits bewertet.'
+        );
+      }
+      throw err;
+    }
+
+    const countRow = await d1
+      .prepare('SELECT COUNT(*) AS count FROM contest_votes WHERE contest_id = ? AND voter_id = ?')
+      .bind(contestId, voterId)
+      .first<{ count: number }>();
+
+    return {
+      votesUsed: Number(countRow?.count ?? 1),
+      maxVotes: contest.maxVotesPerUser,
+      rating: input.rating,
+    };
+  }
 
   let changes = 0;
   try {
@@ -694,6 +811,9 @@ export async function getContestLeaderboard(
       submittedAt: contestSubmissions.submittedAt,
       totalPoints: sql<number>`coalesce(sum(${contestVotes.weight}), 0)`,
       voteCount: sql<number>`count(${contestVotes.id})`,
+      badCount: sql<number>`coalesce(sum(case when ${contestVotes.weight} = 1 then 1 else 0 end), 0)`,
+      goodCount: sql<number>`coalesce(sum(case when ${contestVotes.weight} = 2 then 1 else 0 end), 0)`,
+      superCount: sql<number>`coalesce(sum(case when ${contestVotes.weight} = 3 then 1 else 0 end), 0)`,
     })
     .from(contestSubmissions)
     .innerJoin(users, eq(contestSubmissions.userId, users.id))
@@ -711,6 +831,11 @@ export async function getContestLeaderboard(
       frozenPreviewBackUrl: buildMediaUrl(r.frozenPreviewBackKey, publicApiUrl) ?? '',
       totalPoints: Number(r.totalPoints),
       voteCount: Number(r.voteCount),
+      ratingBreakdown: {
+        bad: Number(r.badCount),
+        good: Number(r.goodCount),
+        super: Number(r.superCount),
+      },
       submittedAt: r.submittedAt,
     }))
   );
@@ -920,5 +1045,368 @@ export async function setContestDesignTimer(
   return {
     contest: toContestDTO(updated!, Number(countRow?.count ?? 0), now),
     serverNow: now.toISOString(),
+  };
+}
+
+/**
+ * Starts the 1-pass Showcase -> Winners & Losers Bracket tournament for a contest.
+ * Automatically shifts an UPCOMING/SUBMISSION/CLOSED contest into active VOTING phase if needed.
+ */
+export async function startContestTournament(
+  db: AppDb,
+  contestId: string,
+  input: TournamentActionInput = { durationSec: 30 },
+  now: Date = new Date()
+): Promise<{ contest: ContestDTO; serverNow: string }> {
+  const [existing] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!existing) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  const subRows = await db
+    .select({ id: contestSubmissions.id })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId))
+    .orderBy(contestSubmissions.submittedAt);
+
+  if (subRows.length < 2) {
+    throw new DomainError(
+      'NOT_ENOUGH_SUBMISSIONS',
+      400,
+      'Für das Turnier werden mindestens 2 Trikots im Wettbewerb benötigt.'
+    );
+  }
+
+  const phase = getContestPhase(
+    {
+      submissionStart: existing.submissionStart,
+      votingStart: existing.votingStart,
+      votingEnd: existing.votingEnd,
+    },
+    now
+  );
+
+  let { submissionStart, votingStart, votingEnd } = existing;
+  if (phase !== 'VOTING') {
+    const voteStartMs = now.getTime() - 1000;
+    const prevSubMs = new Date(existing.submissionStart).getTime();
+    const prevEndMs = new Date(existing.votingEnd).getTime();
+    submissionStart = new Date(Math.min(prevSubMs, voteStartMs - 60_000)).toISOString();
+    votingStart = new Date(voteStartMs).toISOString();
+    if (!Number.isFinite(prevEndMs) || prevEndMs <= now.getTime() + 60_000) {
+      votingEnd = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+    }
+  }
+
+  await db.delete(contestBracketVotes).where(eq(contestBracketVotes.contestId, contestId));
+
+  const state = createShowcaseTournament(subRows.map((s) => s.id));
+  const firstId = state.showcaseQueue[0]!;
+  const endsAt = new Date(now.getTime() + input.durationSec * 1000).toISOString();
+
+  const [updated] = await db
+    .update(contests)
+    .set({
+      submissionStart,
+      votingStart,
+      votingEnd,
+      tournamentJson: state,
+      spotlightSubmissionId: firstId,
+      spotlightDurationSec: input.durationSec,
+      spotlightEndsAt: endsAt,
+    })
+    .where(eq(contests.id, contestId))
+    .returning();
+
+  return {
+    contest: toContestDTO(updated!, subRows.length, now, state),
+    serverNow: now.toISOString(),
+  };
+}
+
+/**
+ * Advances the tournament strictly 1 pass through showcase jerseys, then transitions to
+ * Winners & Losers Brackets and resolves 1v1 duels until both bracket champions are crowned.
+ */
+export async function advanceContestTournament(
+  db: AppDb,
+  contestId: string,
+  input: TournamentActionInput = { durationSec: 30 },
+  now: Date = new Date()
+): Promise<{ contest: ContestDTO; serverNow: string }> {
+  const [existing] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!existing) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  const current = existing.tournamentJson;
+  if (!current) {
+    throw new DomainError('NO_ACTIVE_TOURNAMENT', 409, 'Kein aktives Turnier gestartet.');
+  }
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(${contestSubmissions.id})` })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId));
+  const submissionCount = Number(countRow?.count ?? 0);
+
+  if (current.stage === 'SHOWCASE') {
+    const nextIdx = current.showcaseIndex + 1;
+    if (nextIdx < current.showcaseQueue.length) {
+      const nextState: ContestTournamentState = { ...current, showcaseIndex: nextIdx };
+      const endsAt = new Date(now.getTime() + input.durationSec * 1000).toISOString();
+      const [updated] = await db
+        .update(contests)
+        .set({
+          tournamentJson: nextState,
+          spotlightSubmissionId: current.showcaseQueue[nextIdx]!,
+          spotlightDurationSec: input.durationSec,
+          spotlightEndsAt: endsAt,
+        })
+        .where(eq(contests.id, contestId))
+        .returning();
+
+      return {
+        contest: toContestDTO(updated!, submissionCount, now, nextState),
+        serverNow: now.toISOString(),
+      };
+    }
+
+    // 1 pass complete -> rank showcase results & split into Winners + Losers Brackets
+    const { entries } = await getContestLeaderboard(db, contestId);
+    const rankedIds =
+      entries.length >= 2 ? entries.map((e) => e.submissionId) : current.showcaseQueue;
+    const split = buildSplitBrackets(rankedIds);
+    const firstMatch = pickNextPlayableMatch(split.matches);
+    const endsAt = firstMatch
+      ? new Date(now.getTime() + input.durationSec * 1000).toISOString()
+      : null;
+
+    const bracketState: ContestTournamentState = {
+      ...current,
+      stage: firstMatch ? 'BRACKET' : 'FINISHED',
+      showcaseIndex: current.showcaseQueue.length,
+      matches: split.matches,
+      activeMatchId: firstMatch ? firstMatch.id : null,
+      activeMatchEndsAt: endsAt,
+      activeMatchDurationSec: firstMatch ? input.durationSec : null,
+      winnersChampionId: split.winnersChampionId,
+      losersChampionId: split.losersChampionId,
+    };
+
+    const [updated] = await db
+      .update(contests)
+      .set({
+        tournamentJson: bracketState,
+        spotlightSubmissionId: null,
+        spotlightDurationSec: null,
+        spotlightEndsAt: null,
+      })
+      .where(eq(contests.id, contestId))
+      .returning();
+
+    return {
+      contest: toContestDTO(updated!, submissionCount, now, bracketState),
+      serverNow: now.toISOString(),
+    };
+  }
+
+  if (current.stage === 'BRACKET') {
+    if (!current.activeMatchId) {
+      throw new DomainError('NO_ACTIVE_MATCH', 409, 'Kein aktives Bracket-Duell vorhanden.');
+    }
+
+    const activeMatch = current.matches.find((m) => m.id === current.activeMatchId);
+    if (!activeMatch) {
+      throw new DomainError('NO_ACTIVE_MATCH', 409, 'Aktives Bracket-Duell nicht gefunden.');
+    }
+
+    const voteRows = await db
+      .select({ chosenSubmissionId: contestBracketVotes.chosenSubmissionId })
+      .from(contestBracketVotes)
+      .where(
+        and(
+          eq(contestBracketVotes.contestId, contestId),
+          eq(contestBracketVotes.matchId, activeMatch.id)
+        )
+      );
+
+    const votesA = voteRows.filter((v) => v.chosenSubmissionId === activeMatch.submissionAId).length;
+    const votesB = voteRows.filter((v) => v.chosenSubmissionId === activeMatch.submissionBId).length;
+
+    let nextState = resolveBracketMatch(current, activeMatch.id, votesA, votesB);
+    if (nextState.stage === 'BRACKET' && nextState.activeMatchId) {
+      nextState = {
+        ...nextState,
+        activeMatchDurationSec: input.durationSec,
+        activeMatchEndsAt: new Date(now.getTime() + input.durationSec * 1000).toISOString(),
+      };
+    }
+
+    const [updated] = await db
+      .update(contests)
+      .set({ tournamentJson: nextState })
+      .where(eq(contests.id, contestId))
+      .returning();
+
+    const allBracketVotes = await db
+      .select({
+        matchId: contestBracketVotes.matchId,
+        voterId: contestBracketVotes.voterId,
+        chosenSubmissionId: contestBracketVotes.chosenSubmissionId,
+      })
+      .from(contestBracketVotes)
+      .where(eq(contestBracketVotes.contestId, contestId));
+
+    return {
+      contest: toContestDTO(
+        updated!,
+        submissionCount,
+        now,
+        hydrateTournamentMatches(nextState, allBracketVotes)
+      ),
+      serverNow: now.toISOString(),
+    };
+  }
+
+  throw new DomainError('TOURNAMENT_FINISHED', 409, 'Das Turnier ist bereits beendet.');
+}
+
+export async function resetContestTournament(
+  db: AppDb,
+  contestId: string,
+  now: Date = new Date()
+): Promise<{ contest: ContestDTO; serverNow: string }> {
+  const [existing] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!existing) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  await db.delete(contestBracketVotes).where(eq(contestBracketVotes.contestId, contestId));
+
+  const [updated] = await db
+    .update(contests)
+    .set({
+      tournamentJson: null,
+      spotlightSubmissionId: null,
+      spotlightDurationSec: null,
+      spotlightEndsAt: null,
+    })
+    .where(eq(contests.id, contestId))
+    .returning();
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(${contestSubmissions.id})` })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId));
+
+  return {
+    contest: toContestDTO(updated!, Number(countRow?.count ?? 0), now, null),
+    serverNow: now.toISOString(),
+  };
+}
+
+export async function castBracketVote(
+  db: AppDb,
+  d1: D1Database,
+  contestId: string,
+  voterId: string,
+  input: CastBracketVoteInput
+): Promise<{ matchId: string; votesA: number; votesB: number; chosenSubmissionId: string }> {
+  const [contest] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!contest) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  assertContestPhase(
+    {
+      submissionStart: contest.submissionStart,
+      votingStart: contest.votingStart,
+      votingEnd: contest.votingEnd,
+    },
+    'VOTING'
+  );
+
+  const tournament = contest.tournamentJson;
+  if (!tournament || tournament.stage !== 'BRACKET' || tournament.activeMatchId !== input.matchId) {
+    throw new DomainError('NO_ACTIVE_MATCH', 409, 'Dieses Bracket-Duell ist aktuell nicht aktiv.');
+  }
+
+  const activeMatch = tournament.matches.find((m) => m.id === input.matchId);
+  if (!activeMatch || !activeMatch.submissionAId || !activeMatch.submissionBId || activeMatch.winnerId) {
+    throw new DomainError('NO_ACTIVE_MATCH', 409, 'Bracket-Duell ist nicht mehr offen.');
+  }
+
+  if (
+    input.submissionId !== activeMatch.submissionAId &&
+    input.submissionId !== activeMatch.submissionBId
+  ) {
+    throw new DomainError('INVALID_MATCH_SUBMISSION', 400, 'Trikot gehört nicht zu diesem Duell.');
+  }
+
+  const [chosenSub] = await db
+    .select({ userId: contestSubmissions.userId })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.id, input.submissionId))
+    .limit(1);
+
+  if (!chosenSub) {
+    throw new DomainError('SUBMISSION_NOT_FOUND', 404, 'Einreichung nicht gefunden.');
+  }
+
+  assertCanVoteOnSubmission({
+    allowSelfVote: contest.allowSelfVote,
+    submissionOwnerId: chosenSub.userId,
+    voterId,
+  });
+
+  const voteId = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+
+  await d1
+    .prepare(
+      `INSERT INTO contest_bracket_votes (id, contest_id, match_id, voter_id, chosen_submission_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(contest_id, match_id, voter_id)
+       DO UPDATE SET chosen_submission_id = excluded.chosen_submission_id, created_at = excluded.created_at`
+    )
+    .bind(voteId, contestId, input.matchId, voterId, input.submissionId, createdAt)
+    .run();
+
+  const rows = await db
+    .select({ chosenSubmissionId: contestBracketVotes.chosenSubmissionId })
+    .from(contestBracketVotes)
+    .where(
+      and(
+        eq(contestBracketVotes.contestId, contestId),
+        eq(contestBracketVotes.matchId, input.matchId)
+      )
+    );
+
+  return {
+    matchId: input.matchId,
+    votesA: rows.filter((r) => r.chosenSubmissionId === activeMatch.submissionAId).length,
+    votesB: rows.filter((r) => r.chosenSubmissionId === activeMatch.submissionBId).length,
+    chosenSubmissionId: input.submissionId,
   };
 }

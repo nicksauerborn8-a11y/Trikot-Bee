@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { designConfigSchema, jerseyCutSchema, uvZonesSchema } from './designSchema.js';
+import type { ContestTournamentState, VoteRating } from './tournamentBracket.js';
+
+export const voteRatingSchema = z.enum(['bad', 'good', 'super']);
 
 export const userRoleSchema = z.enum(['USER', 'MODERATOR', 'ADMIN']);
 export type UserRole = z.infer<typeof userRoleSchema>;
@@ -91,7 +94,7 @@ export const createContestSchema = z
     submissionStart: z.string().datetime(),
     votingStart: z.string().datetime(),
     votingEnd: z.string().datetime(),
-    maxVotesPerUser: z.number().int().min(1).max(10).default(3),
+    maxVotesPerUser: z.number().int().min(1).max(100).default(3),
     allowSelfVote: z.boolean().default(false),
   })
   .refine(hasValidContestDates, contestDateError);
@@ -105,7 +108,7 @@ export const updateContestSchema = z
     submissionStart: z.string().datetime().optional(),
     votingStart: z.string().datetime().optional(),
     votingEnd: z.string().datetime().optional(),
-    maxVotesPerUser: z.number().int().min(1).max(10).optional(),
+    maxVotesPerUser: z.number().int().min(1).max(100).optional(),
     allowSelfVote: z.boolean().optional(),
   })
   .refine(hasValidContestDates, contestDateError);
@@ -124,9 +127,21 @@ export type SubmitToContestInput = z.infer<typeof submitToContestSchema>;
 
 export const castVoteSchema = z.object({
   submissionId: z.string().uuid(),
+  rating: voteRatingSchema.optional(),
   weight: z.literal(1).default(1),
 });
 export type CastVoteInput = z.infer<typeof castVoteSchema>;
+
+export const tournamentActionSchema = z.object({
+  durationSec: z.number().int().min(5).max(300).default(30),
+});
+export type TournamentActionInput = z.infer<typeof tournamentActionSchema>;
+
+export const castBracketVoteSchema = z.object({
+  matchId: z.string().min(1).max(64),
+  submissionId: z.string().uuid(),
+});
+export type CastBracketVoteInput = z.infer<typeof castBracketVoteSchema>;
 
 export const autoImportContestSchema = z.object({
   scope: z.enum(['all', 'public']).default('all'),
@@ -224,6 +239,7 @@ export interface ContestDTO {
   submissionCount: number;
   spotlight: ContestSpotlightDTO | null;
   designTimer: ContestDesignTimerDTO | null;
+  tournament?: ContestTournamentState | null;
 }
 
 export interface ContestSubmissionDTO {
@@ -238,6 +254,7 @@ export interface ContestSubmissionDTO {
   frozenPreviewBackUrl: string;
   submittedAt: string;
   hasVoted?: boolean;
+  myRating?: VoteRating | null;
 }
 
 export interface LeaderboardEntryDTO {
@@ -250,5 +267,10 @@ export interface LeaderboardEntryDTO {
   frozenPreviewBackUrl: string;
   totalPoints: number;
   voteCount: number;
+  ratingBreakdown?: {
+    bad: number;
+    good: number;
+    super: number;
+  };
   submittedAt: string;
 }

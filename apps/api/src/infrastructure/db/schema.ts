@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { DesignConfig, JerseyCut, UserRole, UvZones } from '@trikot-bee/shared';
+import type { ContestTournamentState, DesignConfig, JerseyCut, UserRole, UvZones } from '@trikot-bee/shared';
 
 const isoNow = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
@@ -94,6 +94,7 @@ export const contests = sqliteTable('contests', {
   spotlightDurationSec: integer('spotlight_duration_sec'),
   designEndsAt: text('design_ends_at'),
   designDurationSec: integer('design_duration_sec'),
+  tournamentJson: text('tournament_json', { mode: 'json' }).$type<ContestTournamentState | null>(),
 });
 
 export const contestSubmissions = sqliteTable(
@@ -147,5 +148,27 @@ export const contestVotes = sqliteTable(
     ),
     index('idx_votes_submission_id').on(table.submissionId),
     index('idx_votes_contest_voter').on(table.contestId, table.voterId),
+  ]
+);
+
+export const contestBracketVotes = sqliteTable(
+  'contest_bracket_votes',
+  {
+    id: text('id').primaryKey(),
+    contestId: text('contest_id')
+      .notNull()
+      .references(() => contests.id, { onDelete: 'cascade' }),
+    matchId: text('match_id').notNull(),
+    voterId: text('voter_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    chosenSubmissionId: text('chosen_submission_id')
+      .notNull()
+      .references(() => contestSubmissions.id, { onDelete: 'cascade' }),
+    createdAt: text('created_at').notNull().default(isoNow),
+  },
+  (table) => [
+    uniqueIndex('uq_contest_bracket_votes_unique').on(table.contestId, table.matchId, table.voterId),
+    index('idx_bracket_votes_contest_match').on(table.contestId, table.matchId),
   ]
 );
