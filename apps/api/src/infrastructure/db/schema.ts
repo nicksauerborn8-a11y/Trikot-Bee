@@ -76,6 +76,8 @@ export const designs = sqliteTable(
   (table) => [index('idx_designs_user_id').on(table.userId)]
 );
 
+export type StoredTournamentJson = ContestTournamentState | { reset: true } | null;
+
 export const contests = sqliteTable('contests', {
   id: text('id').primaryKey(),
   createdBy: text('created_by')
@@ -94,7 +96,7 @@ export const contests = sqliteTable('contests', {
   spotlightDurationSec: integer('spotlight_duration_sec'),
   designEndsAt: text('design_ends_at'),
   designDurationSec: integer('design_duration_sec'),
-  tournamentJson: text('tournament_json', { mode: 'json' }).$type<ContestTournamentState | null>(),
+  tournamentJson: text('tournament_json', { mode: 'json' }).$type<StoredTournamentJson>(),
 });
 
 export const contestSubmissions = sqliteTable(

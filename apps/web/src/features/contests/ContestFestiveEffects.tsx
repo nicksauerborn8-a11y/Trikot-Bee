@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type {
   ContestDTO,
   ContestSubmissionDTO,
@@ -692,6 +692,7 @@ export function CreationCountdownBanner({
   canQuickSave = false,
   saving = false,
   onOpenContest,
+  onExpired,
 }: {
   contestTitle: string;
   endsAt: string;
@@ -706,11 +707,15 @@ export function CreationCountdownBanner({
   canQuickSave?: boolean;
   saving?: boolean;
   onOpenContest?: () => void;
+  onExpired?: () => void;
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now() + clockOffsetMs);
   const [selectedMinutes, setSelectedMinutes] = useState(() =>
     Math.max(1, Math.round(durationSec / 60))
   );
+  const expiredNotifiedForRef = useRef<string | null>(null);
+  const onExpiredRef = useRef(onExpired);
+  onExpiredRef.current = onExpired;
 
   useEffect(() => {
     setSelectedMinutes(Math.max(1, Math.round(durationSec / 60)));
@@ -730,6 +735,13 @@ export function CreationCountdownBanner({
   const remainingSec = Math.ceil(remainingMs / 1000);
   const progress = Math.max(0, Math.min(1, remainingMs / totalMs));
   const isFinished = remainingMs <= 0;
+
+  useEffect(() => {
+    if (isFinished && expiredNotifiedForRef.current !== endsAt) {
+      expiredNotifiedForRef.current = endsAt;
+      onExpiredRef.current?.();
+    }
+  }, [isFinished, endsAt]);
   const isCritical = !isFinished && remainingSec < 30;
   const isWarn = !isFinished && !isCritical && remainingSec < 120;
 
@@ -771,7 +783,7 @@ export function CreationCountdownBanner({
 
           {isFinished && (
             <span className="text-[10px] font-bold text-amber-200">
-              ⏰ Zeit abgelaufen! Jetzt speichern &amp; einreichen!
+              🎄 Einreichung beendet — Votingrunde läuft jetzt!
             </span>
           )}
 
@@ -791,9 +803,13 @@ export function CreationCountdownBanner({
             <button
               type="button"
               onClick={onOpenContest}
-              className="rounded border border-white/25 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-white/20"
+              className={
+                isFinished
+                  ? 'rounded border border-emerald-300/60 bg-emerald-500 px-2.5 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-400'
+                  : 'rounded border border-white/25 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-white/20'
+              }
             >
-              Zum Wettbewerb
+              {isFinished ? 'Jetzt abstimmen →' : 'Zum Wettbewerb'}
             </button>
           )}
         </div>
@@ -823,7 +839,7 @@ export function CreationCountdownBanner({
           </div>
           <p className="text-xs font-medium text-emerald-100/90">
             {isFinished
-              ? '⏰ Zeit abgelaufen! Jetzt speichern & einreichen!'
+              ? '🎄 Einreichung beendet — Votingrunde läuft jetzt!'
               : `Gestaltet jetzt euer Trikot für „${contestTitle}“ — im 3D-Studio live sichtbar.`}
           </p>
         </div>

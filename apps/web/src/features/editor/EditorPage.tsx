@@ -235,7 +235,7 @@ function isSupportedImageFile(file: File): boolean {
 export function EditorPage({
   onOpenContests,
 }: {
-  onOpenContests?: () => void;
+  onOpenContests?: (contestId?: string) => void;
 } = {}) {
   const viewportRef = useRef<ThreeJerseyViewportHandle | null>(null);
   const dragDepthRef = useRef(0);
@@ -960,7 +960,7 @@ export function EditorPage({
                 canQuickSave={isDirty && Boolean(user)}
                 saving={isSaving}
                 onQuickSave={() => void handleSave()}
-                onOpenContest={onOpenContests}
+                onOpenContest={() => onOpenContests?.(activeTimerContest.id)}
               />
             </div>
           )}

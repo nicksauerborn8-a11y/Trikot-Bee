@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import {
   RATING_POINTS,
   buildSplitBrackets,
@@ -37,6 +37,7 @@ import {
   contestVotes,
   designs,
   users,
+  type StoredTournamentJson,
 } from '../infrastructure/db/schema.js';
 import {
   buildMediaUrl,
@@ -64,12 +65,17 @@ function weightToRating(weight: number): VoteRating | null {
   return null;
 }
 
+function asActiveTournament(raw: StoredTournamentJson | undefined): ContestTournamentState | null {
+  return raw && 'stage' in raw ? raw : null;
+}
+
 function hydrateTournamentMatches(
-  tournament: ContestTournamentState | null | undefined,
+  tournament: StoredTournamentJson | undefined,
   bracketVoteRows: Array<{ matchId: string; voterId: string; chosenSubmissionId: string }>,
   requesterId?: string
 ): ContestTournamentState | null {
-  if (!tournament) return null;
+  const active = asActiveTournament(tournament);
+  if (!active) return null;
 
   const byMatch = new Map<
     string,
@@ -82,8 +88,8 @@ function hydrateTournamentMatches(
   }
 
   return {
-    ...tournament,
-    matches: tournament.matches.map((m) => {
+    ...active,
+    matches: active.matches.map((m) => {
       const votes = byMatch.get(m.id) ?? [];
       const votesA = m.submissionAId
         ? votes.filter((v) => v.chosenSubmissionId === m.submissionAId).length
@@ -145,8 +151,66 @@ function toContestDTO(
             durationSec: row.designDurationSec,
           }
         : null,
-    tournament: hydratedTournament !== undefined ? hydratedTournament : row.tournamentJson ?? null,
+    tournament:
+      hydratedTournament !== undefined
+        ? hydratedTournament
+        : asActiveTournament(row.tournamentJson),
   };
+}
+
+/**
+ * Race-safe helper: when a contest enters VOTING and no tournament has been started (or explicitly reset)
+ * yet and at least 2 submissions exist, automatically initialize the 1-pass 3D Showcase round.
+ */
+async function maybeAutoStartVotingRound(
+  db: AppDb,
+  contestRow: typeof contests.$inferSelect,
+  submissionIds: string[],
+  now: Date
+): Promise<typeof contests.$inferSelect> {
+  const phase = getContestPhase(
+    {
+      submissionStart: contestRow.submissionStart,
+      votingStart: contestRow.votingStart,
+      votingEnd: contestRow.votingEnd,
+    },
+    now
+  );
+  if (
+    phase !== 'VOTING' ||
+    contestRow.tournamentJson !== null ||
+    contestRow.spotlightSubmissionId !== null ||
+    submissionIds.length < 2
+  ) {
+    return contestRow;
+  }
+
+  const state = createShowcaseTournament(submissionIds);
+  const firstId = state.showcaseQueue[0]!;
+  const durationSec = 30;
+  const endsAt = new Date(now.getTime() + durationSec * 1000).toISOString();
+
+  const [updated] = await db
+    .update(contests)
+    .set({
+      tournamentJson: state,
+      spotlightSubmissionId: firstId,
+      spotlightDurationSec: durationSec,
+      spotlightEndsAt: endsAt,
+    })
+    .where(and(eq(contests.id, contestRow.id), isNull(contests.tournamentJson)))
+    .returning();
+
+  if (updated) {
+    return updated;
+  }
+
+  const [raced] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestRow.id))
+    .limit(1);
+  return raced ?? contestRow;
 }
 
 async function cloneSnapshotObject(
@@ -250,7 +314,16 @@ export async function getContestDetail(
     }
   }
 
-  const bracketVoteRows = contestRow.tournamentJson
+  const now = new Date();
+  const resolvedContestRow = await maybeAutoStartVotingRound(
+    db,
+    contestRow,
+    submissionRows.map((s) => s.submission.id),
+    now
+  );
+
+  const activeTournament = asActiveTournament(resolvedContestRow.tournamentJson);
+  const bracketVoteRows = activeTournament
     ? await db
         .select({
           matchId: contestBracketVotes.matchId,
@@ -262,7 +335,7 @@ export async function getContestDetail(
     : [];
 
   const hydratedTournament = hydrateTournamentMatches(
-    contestRow.tournamentJson,
+    resolvedContestRow.tournamentJson,
     bracketVoteRows,
     requesterId
   );
@@ -272,7 +345,7 @@ export async function getContestDetail(
     : null;
 
   return {
-    contest: toContestDTO(contestRow, submissionRows.length, new Date(), hydratedTournament),
+    contest: toContestDTO(resolvedContestRow, submissionRows.length, now, hydratedTournament),
     submissions: submissionRows.map((r) => ({
       id: r.submission.id,
       contestId: r.submission.contestId,
@@ -291,7 +364,7 @@ export async function getContestDetail(
     })),
     myVotesUsed: votedSet.size,
     mySubmissionId: mySubmission,
-    serverNow: new Date().toISOString(),
+    serverNow: now.toISOString(),
   };
 }
 
@@ -351,6 +424,12 @@ export async function updateContest(
     );
   }
 
+  const updatedPhase = getContestPhase({ submissionStart, votingStart, votingEnd });
+  const clearReset =
+    (updatedPhase === 'UPCOMING' || updatedPhase === 'SUBMISSION') &&
+    existing.tournamentJson &&
+    'reset' in existing.tournamentJson;
+
   const [updated] = await db
     .update(contests)
     .set({
@@ -365,6 +444,7 @@ export async function updateContest(
       votingEnd,
       maxVotesPerUser: input.maxVotesPerUser ?? existing.maxVotesPerUser,
       allowSelfVote: input.allowSelfVote ?? existing.allowSelfVote,
+      ...(clearReset ? { tournamentJson: null } : {}),
     })
     .where(eq(contests.id, contestId))
     .returning();
@@ -462,18 +542,44 @@ export async function startContest(
     votingEnd = new Date(voteStartMs + voteDurationMs).toISOString();
   }
 
+  const clearReset =
+    existing.tournamentJson && 'reset' in existing.tournamentJson ? { tournamentJson: null } : {};
+
   const [updated] = await db
     .update(contests)
-    .set({ submissionStart, votingStart, votingEnd })
+    .set({
+      submissionStart,
+      votingStart,
+      votingEnd,
+      ...clearReset,
+      ...(targetPhase === 'SUBMISSION'
+        ? {
+            spotlightSubmissionId: null,
+            spotlightEndsAt: null,
+            spotlightDurationSec: null,
+          }
+        : {}),
+    })
     .where(eq(contests.id, contestId))
     .returning();
 
-  const [countRow] = await db
-    .select({ count: sql<number>`count(${contestSubmissions.id})` })
+  const subRows = await db
+    .select({ id: contestSubmissions.id })
     .from(contestSubmissions)
-    .where(eq(contestSubmissions.contestId, contestId));
+    .where(eq(contestSubmissions.contestId, contestId))
+    .orderBy(contestSubmissions.submittedAt);
 
-  return toContestDTO(updated!, Number(countRow?.count ?? 0), now);
+  const finalRow =
+    targetPhase === 'VOTING'
+      ? await maybeAutoStartVotingRound(
+          db,
+          updated!,
+          subRows.map((s) => s.id),
+          now
+        )
+      : updated!;
+
+  return toContestDTO(finalRow, subRows.length, now);
 }
 
 export async function deleteContest(
@@ -1023,16 +1129,55 @@ export async function setContestDesignTimer(
   }
 
   const designDurationSec = input.durationSec;
-  const designEndsAt =
-    designDurationSec !== null
-      ? new Date(now.getTime() + designDurationSec * 1000).toISOString()
-      : null;
+  let designEndsAt: string | null = null;
+  let submissionStart = existing.submissionStart;
+  let votingStart = existing.votingStart;
+  let votingEnd = existing.votingEnd;
+  let clearReset = false;
+
+  if (designDurationSec !== null) {
+    const designEndMs = now.getTime() + designDurationSec * 1000;
+    designEndsAt = new Date(designEndMs).toISOString();
+
+    const currentPhase = getContestPhase(
+      {
+        submissionStart: existing.submissionStart,
+        votingStart: existing.votingStart,
+        votingEnd: existing.votingEnd,
+      },
+      now
+    );
+
+    if (currentPhase === 'UPCOMING' || currentPhase === 'SUBMISSION') {
+      if (Date.parse(existing.submissionStart) > now.getTime()) {
+        submissionStart = new Date(now.getTime() - 1000).toISOString();
+      }
+      votingStart = designEndsAt;
+      const origVoteMs = Math.max(
+        60 * 60 * 1000,
+        Date.parse(existing.votingEnd) - Date.parse(existing.votingStart)
+      );
+      if (
+        !Number.isFinite(Date.parse(existing.votingEnd)) ||
+        Date.parse(existing.votingEnd) <= designEndMs + 60_000
+      ) {
+        votingEnd = new Date(designEndMs + origVoteMs).toISOString();
+      }
+      if (existing.tournamentJson && 'reset' in existing.tournamentJson) {
+        clearReset = true;
+      }
+    }
+  }
 
   const [updated] = await db
     .update(contests)
     .set({
       designEndsAt,
       designDurationSec,
+      submissionStart,
+      votingStart,
+      votingEnd,
+      ...(clearReset ? { tournamentJson: null } : {}),
     })
     .where(eq(contests.id, contestId))
     .returning();
@@ -1149,7 +1294,7 @@ export async function advanceContestTournament(
     throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
   }
 
-  const current = existing.tournamentJson;
+  const current = asActiveTournament(existing.tournamentJson);
   if (!current) {
     throw new DomainError('NO_ACTIVE_TOURNAMENT', 409, 'Kein aktives Turnier gestartet.');
   }
@@ -1302,7 +1447,7 @@ export async function resetContestTournament(
   const [updated] = await db
     .update(contests)
     .set({
-      tournamentJson: null,
+      tournamentJson: { reset: true },
       spotlightSubmissionId: null,
       spotlightDurationSec: null,
       spotlightEndsAt: null,
@@ -1347,7 +1492,7 @@ export async function castBracketVote(
     'VOTING'
   );
 
-  const tournament = contest.tournamentJson;
+  const tournament = asActiveTournament(contest.tournamentJson);
   if (!tournament || tournament.stage !== 'BRACKET' || tournament.activeMatchId !== input.matchId) {
     throw new DomainError('NO_ACTIVE_MATCH', 409, 'Dieses Bracket-Duell ist aktuell nicht aktiv.');
   }

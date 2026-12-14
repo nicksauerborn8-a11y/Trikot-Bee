@@ -8,6 +8,7 @@ import { TopNav, type AppTab } from './features/layout/TopNav';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('studio');
+  const [pendingContestId, setPendingContestId] = useState<string | null>(null);
   useCurrentUser();
 
   return (
@@ -15,13 +16,22 @@ export function App() {
       <TopNav activeTab={activeTab} onChangeTab={setActiveTab} />
 
       {activeTab === 'studio' && (
-        <EditorPage onOpenContests={() => setActiveTab('contests')} />
+        <EditorPage
+          onOpenContests={(contestId) => {
+            if (contestId) setPendingContestId(contestId);
+            setActiveTab('contests');
+          }}
+        />
       )}
       {activeTab === 'gallery' && (
         <GalleryPage onOpenInEditor={() => setActiveTab('studio')} />
       )}
       {activeTab === 'contests' && (
-        <ContestsPage onOpenStudio={() => setActiveTab('studio')} />
+        <ContestsPage
+          onOpenStudio={() => setActiveTab('studio')}
+          initialContestId={pendingContestId}
+          onClearInitialContestId={() => setPendingContestId(null)}
+        />
       )}
 
       <AuthModal />

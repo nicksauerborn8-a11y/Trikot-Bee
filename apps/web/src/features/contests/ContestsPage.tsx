@@ -266,6 +266,7 @@ function ContestDetailView({
   const [designTimerMinutes, setDesignTimerMinutes] = useState(15);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const submittingRef = useRef(false);
+  const prevPhaseRef = useRef<ContestPhase | null>(null);
 
   const detail = useContestDetail(contestId);
   const leaderboard = useContestLeaderboard(contestId);
@@ -301,6 +302,28 @@ function ContestDetailView({
       setPodiumReplayKey((k) => k + 1);
     }
   }, [viewMode]);
+
+  useEffect(() => {
+    const c = detail.data?.contest;
+    if (!c) return;
+    if (prevPhaseRef.current === 'SUBMISSION' && c.phase === 'VOTING') {
+      setFeedback('🎄 Einreichung beendet — die Votingrunde läuft jetzt!');
+    }
+    prevPhaseRef.current = c.phase;
+  }, [detail.data?.contest]);
+
+  useEffect(() => {
+    const c = detail.data?.contest;
+    if (!c || c.phase !== 'SUBMISSION') return;
+    const voteStartMs = Date.parse(c.votingStart);
+    if (!Number.isFinite(voteStartMs)) return;
+    const msUntilVoting = voteStartMs - (Date.now() + clockOffsetMs);
+    if (msUntilVoting > 60 * 60 * 1000) return;
+    const timer = window.setTimeout(() => {
+      void detail.refetch();
+    }, Math.max(50, msUntilVoting + 150));
+    return () => window.clearTimeout(timer);
+  }, [detail.data?.contest, clockOffsetMs]);
 
   if (detail.isLoading || !detail.data) {
     return (
@@ -663,7 +686,7 @@ function ContestDetailView({
         </div>
       )}
 
-      {contest.designTimer && (
+      {contest.designTimer && (contest.phase === 'SUBMISSION' || contest.phase === 'UPCOMING') && (
         <CreationCountdownBanner
           contestTitle={contest.title}
           endsAt={contest.designTimer.endsAt}
@@ -673,6 +696,7 @@ function ContestDetailView({
           isUpdating={designTimerMutation.isPending}
           onRestart={(sec) => void handleSetDesignTimer(sec)}
           onStop={() => void handleSetDesignTimer(null)}
+          onExpired={() => void detail.refetch()}
         />
       )}
 
@@ -1334,9 +1358,26 @@ function ContestFormModal({
   );
 }
 
-export function ContestsPage({ onOpenStudio }: { onOpenStudio?: () => void } = {}) {
+export function ContestsPage({
+  onOpenStudio,
+  initialContestId,
+  onClearInitialContestId,
+}: {
+  onOpenStudio?: () => void;
+  initialContestId?: string | null;
+  onClearInitialContestId?: () => void;
+} = {}) {
   const user = useAuthStore((s) => s.user);
-  const [selectedContestId, setSelectedContestId] = useState<string | null>(null);
+  const [selectedContestId, setSelectedContestId] = useState<string | null>(
+    initialContestId ?? null
+  );
+
+  useEffect(() => {
+    if (initialContestId) {
+      setSelectedContestId(initialContestId);
+      onClearInitialContestId?.();
+    }
+  }, [initialContestId, onClearInitialContestId]);
   const [formModal, setFormModal] = useState<{ open: boolean; contest: ContestDTO | null }>({
     open: false,
     contest: null,

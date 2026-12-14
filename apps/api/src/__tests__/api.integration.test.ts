@@ -1902,4 +1902,159 @@ describe('API Integration (Hono + D1 + R2)', () => {
     expect(finishedJson.contest.tournament.losersChampionId).toBe(s3);
     expect(finishedJson.contest.tournament.winnersChampionId).toBe(s1);
   });
+
+  it('syncs designTimer to votingStart and auto-transitions SUBMISSION into VOTING + 1-pass SHOWCASE on submission end without re-triggering after reset', async () => {
+    const { env, sqlite } = createTestEnv({ seed: true });
+    const app = createApp();
+
+    const templatesRes = await app.request('/api/v1/templates', {}, env);
+    const templateId = ((await templatesRes.json()) as { templates: Array<{ id: string }> })
+      .templates[0]!.id;
+
+    const adminLogin = await app.request(
+      '/api/v1/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'admin@trikot-bee.local', password: 'Admin1234!' }),
+      },
+      env
+    );
+    const adminCookies = extractCookies(adminLogin);
+
+    const now = Date.now();
+    const contestRes = await app.request(
+      '/api/v1/contests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({
+          title: 'Auto Transition Cup',
+          description: 'Auto submission-end -> voting showcase verification.',
+          requiredTemplateId: null,
+          submissionStart: new Date(now - 60_000).toISOString(),
+          votingStart: new Date(now + 24 * 60 * 60 * 1000).toISOString(),
+          votingEnd: new Date(now + 48 * 60 * 60 * 1000).toISOString(),
+          maxVotesPerUser: 3,
+          allowSelfVote: true,
+        }),
+      },
+      env
+    );
+    expect(contestRes.status).toBe(201);
+    const { contest } = (await contestRes.json()) as { contest: { id: string } };
+
+    // 1. Admin starts creation countdown (300s) -> votingStart syncs to designTimer.endsAt
+    const timerRes = await app.request(
+      `/api/v1/contests/${contest.id}/design-timer`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ durationSec: 300 }),
+      },
+      env
+    );
+    expect(timerRes.status).toBe(200);
+    const timerJson = (await timerRes.json()) as {
+      contest: {
+        phase: string;
+        votingStart: string;
+        votingEnd: string;
+        designTimer: { endsAt: string; durationSec: number } | null;
+      };
+    };
+    expect(timerJson.contest.phase).toBe('SUBMISSION');
+    expect(timerJson.contest.designTimer).not.toBeNull();
+    expect(timerJson.contest.votingStart).toBe(timerJson.contest.designTimer!.endsAt);
+    expect(Date.parse(timerJson.contest.votingEnd)).toBeGreaterThan(
+      Date.parse(timerJson.contest.votingStart)
+    );
+
+    // 2. Two players create & submit jerseys while in SUBMISSION
+    const makeAndSubmit = async (email: string, username: string, title: string) => {
+      const reg = await app.request(
+        '/api/v1/auth/register',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, username, password: 'Password123!' }),
+        },
+        env
+      );
+      const cookies = extractCookies(reg);
+      const dRes = await app.request(
+        '/api/v1/designs',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(cookies) },
+          body: JSON.stringify({
+            templateId,
+            title,
+            configJson: DEFAULT_DESIGN_CONFIG,
+            previewFrontDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(160, 160)),
+            previewBackDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(160, 160)),
+          }),
+        },
+        env
+      );
+      const { design } = (await dRes.json()) as { design: { id: string } };
+      const sRes = await app.request(
+        `/api/v1/contests/${contest.id}/submit`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(cookies) },
+          body: JSON.stringify({ designId: design.id }),
+        },
+        env
+      );
+      expect(sRes.status).toBe(201);
+      return ((await sRes.json()) as { submission: { id: string } }).submission.id;
+    };
+
+    const subA = await makeAndSubmit('auto_a@example.com', 'auto_a', 'Jersey A');
+    const subB = await makeAndSubmit('auto_b@example.com', 'auto_b', 'Jersey B');
+
+    // 3. Simulate timer expiration -> voting_start 2 seconds in the past
+    const expiredIso = new Date(Date.now() - 2000).toISOString();
+    sqlite
+      .prepare(`UPDATE contests SET voting_start = ?, design_ends_at = ? WHERE id = ?`)
+      .run(expiredIso, expiredIso, contest.id);
+
+    // Next GET /contests/:id automatically transitions into VOTING + 1-pass SHOWCASE
+    const autoDetailRes = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
+    expect(autoDetailRes.status).toBe(200);
+    const autoDetail = (await autoDetailRes.json()) as {
+      contest: {
+        phase: string;
+        spotlight: { submissionId: string } | null;
+        tournament: { stage: string; showcaseIndex: number; showcaseQueue: string[] } | null;
+      };
+    };
+    expect(autoDetail.contest.phase).toBe('VOTING');
+    expect(autoDetail.contest.tournament?.stage).toBe('SHOWCASE');
+    expect(autoDetail.contest.tournament?.showcaseIndex).toBe(0);
+    expect(autoDetail.contest.tournament?.showcaseQueue).toEqual([subA, subB]);
+    expect(autoDetail.contest.spotlight?.submissionId).toBe(subA);
+
+    // 4. Explicit admin tournament/reset stays null and does NOT immediately re-auto-start
+    const resetRes = await app.request(
+      `/api/v1/contests/${contest.id}/tournament/reset`,
+      { method: 'POST', headers: { Cookie: cookieHeader(adminCookies) } },
+      env
+    );
+    expect(resetRes.status).toBe(200);
+    const resetBody = (await resetRes.json()) as {
+      contest: { tournament: unknown; spotlight: unknown };
+    };
+    expect(resetBody.contest.tournament).toBeNull();
+    expect(resetBody.contest.spotlight).toBeNull();
+
+    const afterResetRes = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
+    const afterResetBody = (await afterResetRes.json()) as {
+      contest: { phase: string; tournament: unknown; spotlight: unknown };
+    };
+    expect(afterResetBody.contest.phase).toBe('VOTING');
+    expect(afterResetBody.contest.tournament).toBeNull();
+    expect(afterResetBody.contest.spotlight).toBeNull();
+  });
 });
