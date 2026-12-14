@@ -245,6 +245,9 @@ export const logoPlacementSchema = z.object({
 });
 export type LogoPlacement = z.infer<typeof logoPlacementSchema>;
 
+export const backNumberZoneSchema = z.enum(['number-box', 'plain-back', 'none']);
+export type BackNumberZone = z.infer<typeof backNumberZoneSchema>;
+
 export const backTypographySchema = z.object({
   playerName: z.string().max(18).default(''),
   playerNumber: z
@@ -258,6 +261,7 @@ export const backTypographySchema = z.object({
   nameScale: z.number().min(0.6).max(1.6).default(1),
   numberScale: z.number().min(0.6).max(1.4).default(1),
   decoration: textDecorationSchema.default('none'),
+  numberZone: backNumberZoneSchema.default('number-box'),
   fillMode: textFillModeSchema.default('solid'),
   gradientColors: gradientColorsSchema.default(['#111111', '#D97706']),
   gradientAngle: z.number().min(0).max(360).default(90),
@@ -351,6 +355,7 @@ export const designConfigSchema = z.object({
     nameScale: 1,
     numberScale: 1,
     decoration: 'none',
+    numberZone: 'number-box',
     fillMode: 'solid',
     gradientColors: ['#111111', '#D97706'],
     gradientAngle: 90,

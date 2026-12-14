@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DESIGN_CONFIG,
   DEFAULT_UV_ZONES,
+  backNumberZoneSchema,
   backTypographySchema,
   customTextSchema,
   customOverlaySchema,
@@ -613,6 +614,11 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
     expect(DEFAULT_DESIGN_CONFIG.manufacturerLogoGradientAngle).toBe(0);
     expect(DEFAULT_DESIGN_CONFIG.customManufacturerLogoTintAngle).toBe(90);
     expect(DEFAULT_DESIGN_CONFIG.back.fillMode).toBe('solid');
+    expect(DEFAULT_DESIGN_CONFIG.back.numberZone).toBe('number-box');
+    expect(backNumberZoneSchema.parse('number-box')).toBe('number-box');
+    expect(backNumberZoneSchema.parse('plain-back')).toBe('plain-back');
+    expect(backNumberZoneSchema.parse('none')).toBe('none');
+    expect(backNumberZoneSchema.safeParse('striped').success).toBe(false);
     expect(DEFAULT_DESIGN_CONFIG.back.gradientColors).toEqual(['#111111', '#D97706']);
     expect(DEFAULT_DESIGN_CONFIG.back.gradientAngle).toBe(90);
     expect(DEFAULT_DESIGN_CONFIG.customOverlay).toBeNull();

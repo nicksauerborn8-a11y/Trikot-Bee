@@ -28,6 +28,7 @@ import {
 import {
   DEFAULT_UV_ZONES,
   KIT_PRESETS,
+  type BackNumberZone,
   type CustomOverlay,
   type CustomText,
   type FontFamily,
@@ -1926,6 +1927,43 @@ export function EditorPage() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-zinc-600">
+                  Rücken-Freifläche (UEFA/DFL)
+                </span>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'number-box', label: 'Nummernfeld' },
+                      { id: 'plain-back', label: 'Freier Rücken' },
+                      { id: 'none', label: 'Aus' },
+                    ] as ReadonlyArray<{ id: BackNumberZone; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          back: { ...prev.back, numberZone: opt.id },
+                        }))
+                      }
+                      className={`rounded border py-1.5 text-[11px] font-medium transition-colors ${
+                        (config.back.numberZone ?? 'number-box') === opt.id
+                          ? 'border-ink bg-ink text-white'
+                          : 'border-hairline bg-white text-zinc-600 hover:border-zinc-400'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[10px] leading-snug text-zinc-400">
+                  Laut Statuten (UEFA Art. 7/10 &amp; DFL): einfarbige Zone (+2 cm oben, +3 cm
+                  seitlich/unten) hinter der Rückennummer.
+                </p>
               </div>
 
               <div className="space-y-2">

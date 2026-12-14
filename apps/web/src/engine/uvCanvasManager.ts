@@ -52,6 +52,32 @@ export function getOverlayPanelRects(
 }
 
 /**
+ * Computes the UEFA/DFL-compliant single-coloured plain number zone rectangle on the back UV panel
+ * (centred around the 2-digit number with +2 cm top and +3 cm bottom/left/right statutory clear margins).
+ */
+export function getBackNumberZoneRect(numberScale = 1): {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+} {
+  const scale = Math.max(0.6, Math.min(1.4, numberScale));
+  const centerX = TEXTURE_SIZE * 0.75;
+  const centerY = TEXTURE_SIZE * 0.41;
+  const digitHalfH = 142 * scale;
+  const digitW = 286 * scale;
+  const top = Math.max(TEXTURE_SIZE * 0.14, centerY - digitHalfH - 36);
+  const bottom = Math.min(TEXTURE_SIZE * 0.67, centerY + digitHalfH + 54);
+  const width = Math.min(TEXTURE_SIZE * 0.36, digitW + 96);
+  return {
+    left: centerX - width / 2,
+    top,
+    width,
+    height: bottom - top,
+  };
+}
+
+/**
  * Persistent texture update without reallocating GPU memory.
  */
 export function syncCanvasToTexture(texture: THREE.CanvasTexture): void {
@@ -3097,6 +3123,52 @@ export class UvCanvasManager {
     // 2b. Full-panel custom artwork overlay (user graphic across front / back / whole jersey)
     if (overlayImg && config.customOverlay) {
       this.drawCustomOverlay(overlayImg, config.customOverlay);
+    }
+
+    // 2c. UEFA/DFL mandatory single-coloured back number zone ("Nummernfeld" / "Freier Rücken")
+    const numberZone = config.back.numberZone ?? 'number-box';
+    if (numberZone === 'plain-back') {
+      this.fabricCanvas.add(
+        new fabric.Rect({
+          left: TEXTURE_SIZE * 0.5,
+          top: TEXTURE_SIZE * 0.06,
+          width: TEXTURE_SIZE * 0.5,
+          height: TEXTURE_SIZE * 0.65,
+          fill: config.baseColor,
+        })
+      );
+    } else if (numberZone === 'number-box') {
+      if (config.back.playerNumber.trim()) {
+        const nb = getBackNumberZoneRect(config.back.numberScale);
+        this.fabricCanvas.add(
+          new fabric.Rect({
+            left: nb.left,
+            top: nb.top,
+            width: nb.width,
+            height: nb.height,
+            rx: 18,
+            ry: 18,
+            fill: config.baseColor,
+          })
+        );
+      }
+      if (config.back.playerName.trim()) {
+        const nameScale = config.back.nameScale ?? 1;
+        const nameLen = config.back.playerName.trim().length;
+        const boxW = Math.min(TEXTURE_SIZE * 0.38, Math.max(200, nameLen * 40 * nameScale + 70));
+        const boxH = Math.round(76 * nameScale + 42);
+        this.fabricCanvas.add(
+          new fabric.Rect({
+            left: TEXTURE_SIZE * 0.75 - boxW / 2,
+            top: TEXTURE_SIZE * 0.22 - boxH / 2,
+            width: boxW,
+            height: boxH,
+            rx: 12,
+            ry: 12,
+            fill: config.baseColor,
+          })
+        );
+      }
     }
 
     // 3. Side panels, shoulder/sleeve trims, collar & cuffs
