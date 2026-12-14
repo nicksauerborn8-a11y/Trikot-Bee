@@ -29,6 +29,7 @@ export const patternTypeSchema = z.enum([
   'pinstripes',
   'hoops',
   'chest-band',
+  'tricolor-band',
   'center-band',
   'half-and-half',
   'quarters',
@@ -253,6 +254,21 @@ export const backTypographySchema = z.object({
 });
 export type BackTypography = z.infer<typeof backTypographySchema>;
 
+export const fabricFinishSchema = z.enum(['matte', 'satin', 'pro-mesh']);
+
+export const mannequinStyleSchema = z.enum(['none', 'natural', 'dark', 'light']);
+export type MannequinStyle = z.infer<typeof mannequinStyleSchema>;
+
+export const studioBackgroundIdSchema = z.enum([
+  'studio-light',
+  'studio-dark',
+  'stadium-day',
+  'stadium-night',
+  'locker-room',
+  'bee-gold',
+]);
+export type StudioBackgroundId = z.infer<typeof studioBackgroundIdSchema>;
+
 export const designConfigSchema = z.object({
   cut: jerseyCutSchema.default('set-in'),
   baseColor: hexColorSchema.default('#F8F9FA'),
@@ -266,6 +282,8 @@ export const designConfigSchema = z.object({
   patternScale: z.number().min(0.5).max(2.5).default(1),
   patternOpacity: z.number().min(0).max(1).default(0.95),
   fabricFinish: z.enum(['matte', 'satin', 'pro-mesh']).default('matte'),
+  mannequinStyle: mannequinStyleSchema.default('none'),
+  studioBackground: studioBackgroundIdSchema.default('studio-light'),
   manufacturer: manufacturerIdSchema.default('none'),
   manufacturerLogoColor: hexColorSchema.default('#111111'),
   manufacturerLogoMode: z.enum(['mono', 'multicolor']).default('mono'),

@@ -19,7 +19,29 @@ export function createApp(): Hono<AppEnv> {
   app.use(
     '/api/*',
     cors({
-      origin: (origin) => origin || '*',
+      origin: (origin, c) => {
+        if (!origin) return null;
+        try {
+          if (origin === new URL(c.req.url).origin) return origin;
+        } catch {
+          // Ignore malformed request URL
+        }
+        const publicApi = (c.env.PUBLIC_API_URL ?? '').trim();
+        if (publicApi) {
+          try {
+            if (origin === new URL(publicApi).origin) return origin;
+          } catch {
+            // Ignore invalid PUBLIC_API_URL
+          }
+        }
+        if (
+          c.env.COOKIE_SECURE !== 'true' &&
+          (origin === 'http://localhost:5173' || origin === 'http://127.0.0.1:5173')
+        ) {
+          return origin;
+        }
+        return null;
+      },
       credentials: true,
     })
   );

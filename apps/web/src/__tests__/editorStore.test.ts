@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { CustomText, LogoPlacement } from '@trikot-bee/shared';
+import {
+  DEFAULT_DESIGN_CONFIG,
+  type CustomText,
+  type DesignDTO,
+  type LogoPlacement,
+} from '@trikot-bee/shared';
 import { useEditorStore } from '../stores/editorStore';
 
 function makeLogo(id: string, zone: LogoPlacement['zone'] = 'chest_left'): LogoPlacement {
@@ -134,5 +139,33 @@ describe('editorStore', () => {
 
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().config.customTexts).toHaveLength(1);
+  });
+
+  it('loads own design for editing and opens community designs as remix copies with merged defaults', () => {
+    const dto: DesignDTO = {
+      id: 'design-99',
+      userId: 'other-user',
+      username: 'other',
+      templateId: 'tpl-1',
+      title: 'Derby Edition',
+      configJson: { ...structuredClone(DEFAULT_DESIGN_CONFIG), baseColor: '#DC2626' },
+      previewFrontUrl: null,
+      previewBackUrl: null,
+      isPublic: true,
+      updatedAt: '2026-01-01T00:00:00Z',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+
+    useEditorStore.getState().loadDesign(dto);
+    expect(useEditorStore.getState().designId).toBe('design-99');
+    expect(useEditorStore.getState().isPublic).toBe(true);
+    expect(useEditorStore.getState().isDirty).toBe(false);
+
+    useEditorStore.getState().loadDesign(dto, { asCopy: true });
+    expect(useEditorStore.getState().designId).toBeNull();
+    expect(useEditorStore.getState().title).toBe('Kopie von Derby Edition');
+    expect(useEditorStore.getState().isPublic).toBe(false);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+    expect(useEditorStore.getState().config.baseColor).toBe('#DC2626');
   });
 });

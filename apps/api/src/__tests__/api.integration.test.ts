@@ -492,7 +492,7 @@ describe('API Integration (Hono + D1 + R2)', () => {
   });
 
   it('enforces contest submission freezing, self-vote prevention, atomic vote limits, duplicate votes, and leaderboard ranking', async () => {
-    const { env, sqlite } = createTestEnv({ seed: true });
+    const { env, sqlite, r2Store } = createTestEnv({ seed: true });
     const app = createApp();
 
     const tplRes = await app.request('/api/v1/templates', {}, env);
@@ -627,7 +627,8 @@ describe('API Integration (Hono + D1 + R2)', () => {
     };
     expect(sub1.frozenPreviewFrontUrl).toMatch(/^\/api\/v1\/media\/contests\//);
 
-    // Duplicate submission -> 409
+    // Duplicate submission -> 409 and MUST NOT leak orphaned R2 objects
+    const r2SizeBeforeDup = r2Store.size;
     const dupSubRes = await app.request(
       `/api/v1/contests/${contest.id}/submit`,
       {
@@ -641,6 +642,7 @@ describe('API Integration (Hono + D1 + R2)', () => {
       env
     );
     expect(dupSubRes.status).toBe(409);
+    expect(r2Store.size).toBe(r2SizeBeforeDup);
 
     // Mutate original design -> frozen snapshot stays unchanged
     await app.request(
@@ -683,6 +685,21 @@ describe('API Integration (Hono + D1 + R2)', () => {
         contest.id
       );
 
+    // Inflated vote weight (>1) rejected by schema -> 400
+    const inflatedVote = await app.request(
+      `/api/v1/contests/${contest.id}/vote`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookieHeader(cookies3),
+        },
+        body: JSON.stringify({ submissionId: sub2.id, weight: 3 }),
+      },
+      env
+    );
+    expect(inflatedVote.status).toBe(400);
+
     // Self-vote forbidden -> 403
     const selfVote = await app.request(
       `/api/v1/contests/${contest.id}/vote`,
@@ -692,13 +709,13 @@ describe('API Integration (Hono + D1 + R2)', () => {
           'Content-Type': 'application/json',
           Cookie: cookieHeader(cookies1),
         },
-        body: JSON.stringify({ submissionId: sub1.id, weight: 2 }),
+        body: JSON.stringify({ submissionId: sub1.id, weight: 1 }),
       },
       env
     );
     expect(selfVote.status).toBe(403);
 
-    // Voter3 votes for sub2 (weight 3) -> 201
+    // Voter3 votes for sub2 (weight 1) -> 201
     const vote1 = await app.request(
       `/api/v1/contests/${contest.id}/vote`,
       {
@@ -707,7 +724,7 @@ describe('API Integration (Hono + D1 + R2)', () => {
           'Content-Type': 'application/json',
           Cookie: cookieHeader(cookies3),
         },
-        body: JSON.stringify({ submissionId: sub2.id, weight: 3 }),
+        body: JSON.stringify({ submissionId: sub2.id, weight: 1 }),
       },
       env
     );
@@ -744,7 +761,21 @@ describe('API Integration (Hono + D1 + R2)', () => {
     );
     expect(dupVote.status).toBe(409);
 
-    // Player2 votes for sub1 (weight 1) -> sub2 has 3 pts, sub1 has 1 pt
+    // Admin also votes for sub2, Player2 votes for sub1 -> sub2 has 2 pts, sub1 has 1 pt
+    const adminVote = await app.request(
+      `/api/v1/contests/${contest.id}/vote`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookieHeader(adminCookies),
+        },
+        body: JSON.stringify({ submissionId: sub2.id, weight: 1 }),
+      },
+      env
+    );
+    expect(adminVote.status).toBe(201);
+
     const vote2 = await app.request(
       `/api/v1/contests/${contest.id}/vote`,
       {
@@ -768,7 +799,7 @@ describe('API Integration (Hono + D1 + R2)', () => {
     };
     expect(lb.phase).toBe('VOTING');
     expect(lb.entries[0]!.submissionId).toBe(sub2.id);
-    expect(lb.entries[0]!.totalPoints).toBe(3);
+    expect(lb.entries[0]!.totalPoints).toBe(2);
     expect(lb.entries[0]!.rank).toBe(1);
     expect(lb.entries[1]!.submissionId).toBe(sub1.id);
     expect(lb.entries[1]!.totalPoints).toBe(1);
@@ -1220,5 +1251,59 @@ describe('API Integration (Hono + D1 + R2)', () => {
     expect(restartRes.status).toBe(200);
     const restarted = (await restartRes.json()) as { contest: { phase: string } };
     expect(restarted.contest.phase).toBe('SUBMISSION');
+
+    // Malformed JSON body on /start returns 400 (never 500)
+    const badJsonStart = await app.request(
+      `/api/v1/contests/${contest.id}/start`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: '{invalid-json',
+      },
+      env
+    );
+    expect(badJsonStart.status).toBe(400);
+  });
+
+  it('locks down CORS to same-origin/configured origin and atomically rotates refresh tokens once', async () => {
+    const { env } = createTestEnv({ seed: true });
+    const app = createApp();
+
+    const evilCors = await app.request(
+      '/api/v1/health',
+      { headers: { Origin: 'https://evil.example' } },
+      env
+    );
+    expect(evilCors.headers.get('Access-Control-Allow-Origin')).toBeNull();
+
+    const sameOriginCors = await app.request(
+      '/api/v1/health',
+      { headers: { Origin: 'http://localhost' } },
+      env
+    );
+    expect(sameOriginCors.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost');
+
+    const reg = await app.request(
+      '/api/v1/auth/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'concurrent_user',
+          email: 'concurrent@example.com',
+          password: 'Password123!',
+        }),
+      },
+      env
+    );
+    const cookies = extractCookies(reg);
+
+    // Concurrent refresh with same token: only one may succeed
+    const [r1, r2] = await Promise.all([
+      app.request('/api/v1/auth/refresh', { method: 'POST', headers: { Cookie: cookieHeader(cookies) } }, env),
+      app.request('/api/v1/auth/refresh', { method: 'POST', headers: { Cookie: cookieHeader(cookies) } }, env),
+    ]);
+    const statuses = [r1.status, r2.status].sort();
+    expect(statuses).toEqual([200, 401]);
   });
 });

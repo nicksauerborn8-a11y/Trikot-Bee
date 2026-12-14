@@ -14,14 +14,16 @@ import {
   logoZoneIdSchema,
   manufacturerIdSchema,
   manufacturerLogoPositionSchema,
+  mannequinStyleSchema,
   patternTypeSchema,
   shoulderTrimSchema,
   sidePanelSchema,
+  studioBackgroundIdSchema,
   textDecorationSchema,
   textFillModeSchema,
   uvZonesSchema,
 } from '../designSchema.js';
-import { updateContestSchema } from '../apiSchemas.js';
+import { castVoteSchema, updateContestSchema } from '../apiSchemas.js';
 import {
   KIT_PRESETS,
   MANUFACTURER_TEMPLATES,
@@ -166,6 +168,18 @@ describe('designConfigSchema', () => {
     expect(designConfigSchema.parse({ shortsColor: '#DC2626' }).shortsColor).toBe('#DC2626');
     expect(designConfigSchema.safeParse({ shortsColor: 'blue' }).success).toBe(false);
     expect(designConfigSchema.parse({ cut: 'set-in' }).shortsColor).toBe('#17191F');
+  });
+
+  it('validates mannequinStyle and studioBackground with backward-compatible defaults', () => {
+    expect(DEFAULT_DESIGN_CONFIG.mannequinStyle).toBe('none');
+    expect(DEFAULT_DESIGN_CONFIG.studioBackground).toBe('studio-light');
+    expect(mannequinStyleSchema.parse('natural')).toBe('natural');
+    expect(studioBackgroundIdSchema.parse('stadium-night')).toBe('stadium-night');
+    expect(designConfigSchema.safeParse({ mannequinStyle: 'alien' }).success).toBe(false);
+    expect(designConfigSchema.safeParse({ studioBackground: 'moon' }).success).toBe(false);
+    const legacy = designConfigSchema.parse({ cut: 'set-in' });
+    expect(legacy.mannequinStyle).toBe('none');
+    expect(legacy.studioBackground).toBe('studio-light');
   });
 
   it('rejects more than 10 logos', () => {
@@ -322,11 +336,48 @@ describe('MANUFACTURER_TEMPLATES & KIT_PRESETS', () => {
     expect(mexico?.config.manufacturer).toBe('adidas-originals');
     expect(mexico?.config.manufacturerLogoMode).toBe('multicolor');
 
+    const germany = KIT_PRESETS.find((p) => p.id === 'germany-tricolor');
+    expect(germany?.config.pattern).toBe('tricolor-band');
+    expect(germany?.config.trimColor).toBe('#EAB308');
+
     const chestHoop = KIT_PRESETS.find((p) => p.id === 'chest-hoop-heritage');
     expect(chestHoop).toBeDefined();
+    expect(chestHoop?.config.manufacturerLogoColor).toBe('#DC2626');
     expect(chestHoop?.config.manufacturerLogoColor).not.toBe(
-      chestHoop?.config.accentColor
+      chestHoop?.config.baseColor
     );
+
+    const nordicYoke = KIT_PRESETS.find((p) => p.id === 'nordic-v-yoke');
+    expect(nordicYoke?.config.manufacturerLogoColor).toBe('#0F766E');
+
+    const candyStripes = KIT_PRESETS.find((p) => p.id === 'xmas-candy-stripes');
+    expect(candyStripes?.config.manufacturerLogoColor).toBe('#111111');
+
+    // Adidas Originals preserves the user's current collar cut (does not force polo)
+    const keptVNeck = applyManufacturerTemplate(
+      { ...DEFAULT_DESIGN_CONFIG, cut: 'v-neck' },
+      'adidas-originals'
+    );
+    expect(keptVNeck.cut).toBe('v-neck');
+    expect(keptVNeck.shoulderTrim).toBe('three-stripes');
+
+    // Every preset defines a valid shortsColor and maintains logo contrast
+    for (const preset of KIT_PRESETS) {
+      expect(preset.config.shortsColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      if (
+        preset.config.manufacturer &&
+        preset.config.manufacturer !== 'none' &&
+        preset.config.manufacturerLogoMode !== 'multicolor'
+      ) {
+        const bgUnderLogo =
+          preset.id === 'ajax-center-band' || preset.id === 'nordic-v-yoke'
+            ? preset.config.accentColor
+            : preset.config.baseColor;
+        expect(preset.config.manufacturerLogoColor?.toLowerCase()).not.toBe(
+          bgUnderLogo?.toLowerCase()
+        );
+      }
+    }
   });
 
   it('supports overlap-v cut, 30 patterns, 16 fonts, text decorations, customTexts, logo tinting, and HST multi-color/scale/pos', () => {
@@ -493,7 +544,8 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
       'starburst-crest',
     ] as const;
 
-    expect(patternTypeSchema.options).toHaveLength(52);
+    expect(patternTypeSchema.options).toHaveLength(53);
+    expect(patternTypeSchema.parse('tricolor-band')).toBe('tricolor-band');
     for (const p of new14Patterns) {
       expect(patternTypeSchema.parse(p)).toBe(p);
     }
@@ -643,5 +695,15 @@ describe('updateContestSchema', () => {
     expect(
       updateContestSchema.safeParse({ submissionStart: t1, votingStart: t1 }).success
     ).toBe(false);
+  });
+});
+
+describe('castVoteSchema', () => {
+  it('defaults weight to 1 and rejects inflated client weights', () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    expect(castVoteSchema.parse({ submissionId: id }).weight).toBe(1);
+    expect(castVoteSchema.parse({ submissionId: id, weight: 1 }).weight).toBe(1);
+    expect(castVoteSchema.safeParse({ submissionId: id, weight: 2 }).success).toBe(false);
+    expect(castVoteSchema.safeParse({ submissionId: id, weight: 3 }).success).toBe(false);
   });
 });

@@ -14,7 +14,15 @@ import {
   Undo2,
   Upload,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+} from 'react';
 import {
   DEFAULT_UV_ZONES,
   KIT_PRESETS,
@@ -29,6 +37,7 @@ import {
 } from '@trikot-bee/shared';
 import {
   useCreateDesignMutation,
+  useDeleteAssetMutation,
   useTemplates,
   useUpdateDesignMutation,
   useUploadLogoMutation,
@@ -40,12 +49,17 @@ import {
   getStudioBackgroundPreset,
   type StudioBackgroundId,
 } from '../../engine/studioBackgrounds';
-import {
-  ThreeJerseyViewport,
-  type CameraViewPreset,
-  type MannequinStyle,
-  type ThreeJerseyViewportHandle,
+import type {
+  CameraViewPreset,
+  MannequinStyle,
+  ThreeJerseyViewportHandle,
 } from '../../engine/ThreeJerseyViewport';
+
+const ThreeJerseyViewport = lazy(() =>
+  import('../../engine/ThreeJerseyViewport').then((m) => ({
+    default: m.ThreeJerseyViewport,
+  }))
+);
 import { useAuthStore } from '../../stores/authStore';
 import { useEditorStore } from '../../stores/editorStore';
 import {
@@ -88,6 +102,7 @@ const PATTERN_OPTIONS: Array<{
   { id: 'pinstripes', label: 'Nadelstreifen', category: 'classic' },
   { id: 'hoops', label: 'Querstreifen', category: 'classic' },
   { id: 'chest-band', label: 'Brustring', category: 'classic' },
+  { id: 'tricolor-band', label: '3-Farb-Brustband', category: 'classic' },
   { id: 'center-band', label: 'Mittelband', category: 'classic' },
   { id: 'half-and-half', label: 'Geteilt', category: 'classic' },
   { id: 'quarters', label: 'Viertel', category: 'classic' },
@@ -197,13 +212,12 @@ function isSupportedImageFile(file: File): boolean {
 export function EditorPage() {
   const viewportRef = useRef<ThreeJerseyViewportHandle | null>(null);
   const dragDepthRef = useRef(0);
+  const statusTimerRef = useRef<number | null>(null);
   const rawSourceMapRef = useRef(new Map<string, File | Blob | string>());
 
   const [tab, setTab] = useState<InspectorTab>('cut');
   const [patternCategory, setPatternCategory] = useState<PatternCategory>('all');
   const [cameraView, setCameraView] = useState<CameraViewPreset | null>('front');
-  const [mannequinMode, setMannequinMode] = useState<MannequinStyle>('none');
-  const [studioBackground, setStudioBackground] = useState<StudioBackgroundId>('studio-light');
   const [bgMenuOpen, setBgMenuOpen] = useState(false);
   const [selectedZone, setSelectedZone] = useState<LogoZoneId>('chest_left');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -251,8 +265,32 @@ export function EditorPage() {
   const { data: templates = [] } = useTemplates();
   const { data: assets = [] } = useUserAssets(Boolean(user));
   const uploadLogo = useUploadLogoMutation();
+  const deleteAsset = useDeleteAssetMutation();
   const createDesign = useCreateDesignMutation();
   const updateDesign = useUpdateDesignMutation();
+
+  const mannequinMode: MannequinStyle = config.mannequinStyle ?? 'none';
+  const studioBackground: StudioBackgroundId = config.studioBackground ?? 'studio-light';
+
+  const setMannequinMode = useCallback(
+    (next: MannequinStyle | ((prev: MannequinStyle) => MannequinStyle)) => {
+      updateConfig((prev) => {
+        const current = prev.mannequinStyle ?? 'none';
+        return {
+          ...prev,
+          mannequinStyle: typeof next === 'function' ? next(current) : next,
+        };
+      });
+    },
+    [updateConfig]
+  );
+
+  const setStudioBackground = useCallback(
+    (next: StudioBackgroundId) => {
+      updateConfig((prev) => ({ ...prev, studioBackground: next }));
+    },
+    [updateConfig]
+  );
 
   // Bind default template automatically once loaded
   useEffect(() => {
@@ -264,9 +302,33 @@ export function EditorPage() {
   const activeTemplate = templates.find((t) => t.id === templateId) ?? templates[0];
 
   const flashStatus = useCallback((msg: string) => {
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+    }
     setStatusMessage(msg);
-    window.setTimeout(() => setStatusMessage(null), 2800);
+    statusTimerRef.current = window.setTimeout(() => {
+      statusTimerRef.current = null;
+      setStatusMessage(null);
+    }, 2800);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) {
+        window.clearTimeout(statusTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
 
   const handleCameraPreset = (preset: CameraViewPreset) => {
     setCameraView(preset);
@@ -616,6 +678,32 @@ export function EditorPage() {
     if (!viewportRef.current) return;
 
     try {
+      // Upload any local pre-login data: URL logos to R2 before persisting design
+      const configToSave = structuredClone(config);
+      for (const logo of configToSave.logos) {
+        if (logo.assetUrl.startsWith('data:image/')) {
+          const blob = await (await fetch(logo.assetUrl)).blob();
+          const mime = blob.type === 'image/png' ? 'image/png' : 'image/webp';
+          const asset = await uploadLogo.mutateAsync(
+            toUploadFile(blob, logo.name ?? 'logo', mime)
+          );
+          logo.assetId = asset.id;
+          logo.assetUrl = asset.url;
+          updateLogo(logo.id, { assetId: asset.id, assetUrl: asset.url });
+        }
+      }
+      if (
+        configToSave.manufacturer === 'custom' &&
+        configToSave.customManufacturerLogoUrl?.startsWith('data:image/') &&
+        !configToSave.customManufacturerLogoUrl.startsWith('data:image/svg+xml')
+      ) {
+        const blob = await (await fetch(configToSave.customManufacturerLogoUrl)).blob();
+        const mime = blob.type === 'image/png' ? 'image/png' : 'image/webp';
+        const asset = await uploadLogo.mutateAsync(toUploadFile(blob, 'hst-logo', mime));
+        configToSave.customManufacturerLogoUrl = asset.url;
+        updateConfig((prev) => ({ ...prev, customManufacturerLogoUrl: asset.url }));
+      }
+
       const { frontDataUrl, backDataUrl } = await viewportRef.current.captureSnapshots();
       if (designId) {
         const { design } = await updateDesign.mutateAsync({
@@ -623,7 +711,7 @@ export function EditorPage() {
           input: {
             templateId: activeTemplate.id,
             title: title.trim() || 'Unbenanntes Trikot',
-            configJson: config,
+            configJson: configToSave,
             previewFrontDataUrl: frontDataUrl,
             previewBackDataUrl: backDataUrl,
             isPublic,
@@ -634,7 +722,7 @@ export function EditorPage() {
         const { design } = await createDesign.mutateAsync({
           templateId: activeTemplate.id,
           title: title.trim() || 'Unbenanntes Trikot',
-          configJson: config,
+          configJson: configToSave,
           previewFrontDataUrl: frontDataUrl,
           previewBackDataUrl: backDataUrl,
           isPublic,
@@ -664,18 +752,26 @@ export function EditorPage() {
         onDrop={(e) => handleViewportDrop(e)}
         className="relative h-[46vh] min-h-[300px] w-full min-w-0 bg-surface lg:h-auto lg:flex-1"
       >
-        <ThreeJerseyViewport
-          ref={viewportRef}
-          config={config}
-          uvZones={activeTemplate?.uvZones ?? DEFAULT_UV_ZONES}
-          meshUrl={activeTemplate?.meshUrl}
-          mannequinMode={mannequinMode}
-          background={studioBackground}
-          onUserOrbitStart={() => {
-            setCameraView(null);
-            setBgMenuOpen(false);
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="flex h-full w-full items-center justify-center text-xs text-zinc-400">
+              3D-Studio wird geladen…
+            </div>
+          }
+        >
+          <ThreeJerseyViewport
+            ref={viewportRef}
+            config={config}
+            uvZones={activeTemplate?.uvZones ?? DEFAULT_UV_ZONES}
+            meshUrl={activeTemplate?.meshUrl}
+            mannequinMode={mannequinMode}
+            background={studioBackground}
+            onUserOrbitStart={() => {
+              setCameraView(null);
+              setBgMenuOpen(false);
+            }}
+          />
+        </Suspense>
 
         {isViewportDragging && (
           <div className="absolute inset-3 z-20 flex flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed border-ink bg-white/90 p-6 text-center backdrop-blur-sm">
@@ -1293,6 +1389,12 @@ export function EditorPage() {
                   opacity: 1,
                   tintMode: 'none',
                   tintGradientAngle: 90,
+                })
+              }
+              onDeleteAsset={(assetId) =>
+                deleteAsset.mutate(assetId, {
+                  onSuccess: () => flashStatus('Gespeichertes Logo gelöscht'),
+                  onError: (err) => flashStatus((err as Error).message),
                 })
               }
               logos={config.logos}

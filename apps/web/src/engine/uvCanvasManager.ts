@@ -206,6 +206,23 @@ export class UvCanvasManager {
           opacity: patternOpacity,
         })
       );
+    } else if (pattern === 'tricolor-band') {
+      const bandH = panelH * 0.19 * Math.min(1.4, patternScale);
+      const bandY = panelY + panelH * 0.34;
+      const stripeH = bandH / 3;
+      const bandColors = [accentColor, secondaryAccentColor, config.trimColor || '#EAB308'];
+      bandColors.forEach((fill, idx) => {
+        objects.push(
+          new fabric.Rect({
+            left: panelX,
+            top: bandY + idx * stripeH,
+            width: panelW,
+            height: stripeH + 0.5,
+            fill,
+            opacity: patternOpacity,
+          })
+        );
+      });
     } else if (pattern === 'center-band') {
       const bandW = panelW * 0.28 * Math.min(1.5, patternScale);
       const bx = panelX + (panelW - bandW) / 2;
@@ -272,19 +289,19 @@ export class UvCanvasManager {
       objects.push(
         new fabric.Polygon(
           [
-            { x: panelX - 40, y: panelY + panelH * 0.08 },
-            { x: panelX + sashW, y: panelY + panelH * 0.08 },
-            { x: panelX + panelW + 40, y: panelY + panelH * 0.92 },
-            { x: panelX + panelW - sashW, y: panelY + panelH * 0.92 },
+            { x: panelX - 40, y: panelY - 30 },
+            { x: panelX + sashW, y: panelY - 30 },
+            { x: panelX + panelW + 40, y: panelY + panelH + 30 },
+            { x: panelX + panelW - sashW, y: panelY + panelH + 30 },
           ],
           { fill: accentColor, opacity: patternOpacity }
         ),
         new fabric.Polygon(
           [
-            { x: panelX + sashW + 14, y: panelY + panelH * 0.08 },
-            { x: panelX + sashW + 34, y: panelY + panelH * 0.08 },
-            { x: panelX + panelW + 60, y: panelY + panelH * 0.92 },
-            { x: panelX + panelW + 40, y: panelY + panelH * 0.92 },
+            { x: panelX + sashW + 14, y: panelY - 30 },
+            { x: panelX + sashW + 34, y: panelY - 30 },
+            { x: panelX + panelW + 60, y: panelY + panelH + 30 },
+            { x: panelX + panelW + 40, y: panelY + panelH + 30 },
           ],
           { fill: secondaryAccentColor, opacity: patternOpacity * 0.9 }
         )
@@ -611,19 +628,19 @@ export class UvCanvasManager {
       objects.push(
         new fabric.Polygon(
           [
-            { x: panelX - 30, y: panelY + panelH * 0.06 },
-            { x: panelX + w1, y: panelY + panelH * 0.06 },
-            { x: panelX + panelW + 30, y: panelY + panelH * 0.88 },
-            { x: panelX + panelW - w1, y: panelY + panelH * 0.88 },
+            { x: panelX - 30, y: panelY - 30 },
+            { x: panelX + w1, y: panelY - 30 },
+            { x: panelX + panelW + 30, y: panelY + panelH + 30 },
+            { x: panelX + panelW - w1, y: panelY + panelH + 30 },
           ],
           { fill: accentColor, opacity: patternOpacity }
         ),
         new fabric.Polygon(
           [
-            { x: panelX + w1 + 22, y: panelY + panelH * 0.06 },
-            { x: panelX + w1 + 22 + w2, y: panelY + panelH * 0.06 },
-            { x: panelX + panelW + 52 + w2, y: panelY + panelH * 0.88 },
-            { x: panelX + panelW + 52, y: panelY + panelH * 0.88 },
+            { x: panelX + w1 + 22, y: panelY - 30 },
+            { x: panelX + w1 + 22 + w2, y: panelY - 30 },
+            { x: panelX + panelW + 52 + w2, y: panelY + panelH + 30 },
+            { x: panelX + panelW + 52, y: panelY + panelH + 30 },
           ],
           { fill: secondaryAccentColor, opacity: patternOpacity * 0.94 }
         )
@@ -1315,8 +1332,8 @@ export class UvCanvasManager {
           }
         }
       } else if (pattern === 'xmas-nordic-knit' || pattern === 'xmas-reindeer-knit') {
-        const bandY = panelY + panelH * 0.21;
-        const bandH = panelH * 0.36 * Math.min(1.3, Math.max(0.75, patternScale));
+        const bandY = panelY + panelH * 0.32;
+        const bandH = panelH * 0.34 * Math.min(1.3, Math.max(0.75, patternScale));
         const unit = Math.max(36, 48 * patternScale);
 
         // Top & bottom knitted framing bars + dotted stitch stripes

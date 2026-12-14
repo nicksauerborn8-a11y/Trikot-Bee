@@ -124,7 +124,7 @@ export type SubmitToContestInput = z.infer<typeof submitToContestSchema>;
 
 export const castVoteSchema = z.object({
   submissionId: z.string().uuid(),
-  weight: z.number().int().min(1).max(3).default(1),
+  weight: z.literal(1).default(1),
 });
 export type CastVoteInput = z.infer<typeof castVoteSchema>;
 

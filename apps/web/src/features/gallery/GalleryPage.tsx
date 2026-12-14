@@ -88,7 +88,7 @@ function DesignCard({
           <button
             type="button"
             onClick={onEdit}
-            title="Im Studio öffnen"
+            title={isOwner ? 'Im Studio bearbeiten' : 'Als Kopie im Studio öffnen'}
             className="rounded p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-ink"
           >
             <Pencil className="h-3.5 w-3.5" />
@@ -127,7 +127,8 @@ export function GalleryPage({ onOpenInEditor }: GalleryPageProps) {
   const isLoading = scope === 'mine' ? myDesigns.isLoading : publicDesigns.isLoading;
 
   const handleOpenDesign = (design: DesignDTO) => {
-    loadDesign(design);
+    const isOwner = Boolean(user && user.id === design.userId);
+    loadDesign(design, { asCopy: !isOwner });
     onOpenInEditor();
   };
 

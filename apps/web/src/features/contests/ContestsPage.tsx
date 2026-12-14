@@ -83,7 +83,7 @@ function SubmissionCard({
   allowSelfVote: boolean;
   votesRemaining: number;
   isVotingPending: boolean;
-  onVote: (weight: number) => void;
+  onVote: () => void;
 }) {
   const [showBack, setShowBack] = useState(false);
   const selfBlocked = isSelf && !allowSelfVote;
@@ -129,7 +129,7 @@ function SubmissionCard({
               <button
                 type="button"
                 disabled={votesRemaining <= 0 || isVotingPending}
-                onClick={() => onVote(1)}
+                onClick={() => onVote()}
                 className="flex w-full items-center justify-center gap-1.5 rounded-md bg-ink py-1.5 text-[11px] font-medium text-white transition-opacity hover:opacity-85 disabled:opacity-40"
               >
                 <ThumbsUp className="h-3 w-3" />
@@ -233,13 +233,13 @@ function ContestDetailView({
     }
   };
 
-  const handleVote = async (submissionId: string, weight: number) => {
+  const handleVote = async (submissionId: string) => {
     if (!user) {
       openAuthModal();
       return;
     }
     try {
-      await voteMutation.mutateAsync({ submissionId, weight });
+      await voteMutation.mutateAsync({ submissionId, weight: 1 });
       setFeedback('Stimme gezählt.');
     } catch (err) {
       setFeedback((err as Error).message);
@@ -403,7 +403,7 @@ function ContestDetailView({
                 allowSelfVote={contest.allowSelfVote}
                 votesRemaining={votesRemaining}
                 isVotingPending={voteMutation.isPending}
-                onVote={(w) => void handleVote(sub.id, w)}
+                onVote={() => void handleVote(sub.id)}
               />
             ))}
           </div>

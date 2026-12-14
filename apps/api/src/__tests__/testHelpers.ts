@@ -239,6 +239,13 @@ export function createTestEnv(options: { seed?: boolean } = {}): {
   if (options.seed) {
     const seedSql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0002_seed.sql'), 'utf-8');
     sqlite.exec(seedSql);
+    // Activate seeded admin password only in ephemeral test DBs (never in production migrations)
+    sqlite
+      .prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+      .run(
+        'pbkdf2_sha256$100000$9a7a83c3b621ae59f105b2b988ea5445$bf9249bbfe7fd826a47bb981d5884d9a597ce7e88f26c7b0d97fd72d351de598',
+        '00000000-0000-4000-8000-000000000001'
+      );
   }
 
   const db = createSqliteD1Adapter(sqlite);

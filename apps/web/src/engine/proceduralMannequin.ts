@@ -492,7 +492,7 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
       const b = a + 1;
       const c = a + (radialSegs + 1);
       const d = c + 1;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, b, c, b, d, c);
     }
   }
 
@@ -528,7 +528,7 @@ function buildAthleticArmGeometry(side: 'left' | 'right', isLongSleeve: boolean)
       const b = a + 1;
       const c = currRingStart + ir;
       const d = c + 1;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, b, c, b, d, c);
     }
   }
 

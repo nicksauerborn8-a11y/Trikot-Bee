@@ -71,6 +71,7 @@ interface AssetDropPanelProps {
   onReapplyPreview: () => Promise<void> | void;
   assets: UserAssetDTO[];
   onPlaceExistingAsset: (asset: UserAssetDTO) => void;
+  onDeleteAsset?: (assetId: string) => void;
   logos: LogoPlacement[];
   onUpdateLogo: (id: string, patch: Partial<LogoPlacement>) => void;
   onRemoveLogo: (id: string) => void;
@@ -90,6 +91,7 @@ export function AssetDropPanel({
   onReapplyPreview,
   assets,
   onPlaceExistingAsset,
+  onDeleteAsset,
   logos,
   onUpdateLogo,
   onRemoveLogo,
@@ -391,20 +393,38 @@ export function AssetDropPanel({
           </p>
           <div className="grid grid-cols-4 gap-2">
             {assets.map((asset) => (
-              <button
+              <div
                 key={asset.id}
-                type="button"
-                onClick={() => onPlaceExistingAsset(asset)}
-                title={`Auf ${DEFAULT_UV_ZONES[selectedZone]?.label ?? selectedZone} platzieren`}
-                className="group relative flex aspect-square items-center justify-center rounded border border-hairline bg-surface p-1.5 hover:border-ink"
+                className="group relative aspect-square rounded border border-hairline bg-surface hover:border-ink"
               >
-                <img
-                  src={asset.url}
-                  alt={asset.originalFilename}
-                  className="max-h-full max-w-full object-contain"
-                />
-                <Plus className="absolute right-1 top-1 h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onPlaceExistingAsset(asset)}
+                  title={`Auf ${DEFAULT_UV_ZONES[selectedZone]?.label ?? selectedZone} platzieren`}
+                  className="flex h-full w-full items-center justify-center p-1.5"
+                >
+                  <img
+                    src={asset.url}
+                    alt={asset.originalFilename}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                  <Plus className="absolute bottom-1 right-1 h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                </button>
+                {onDeleteAsset && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteAsset(asset.id);
+                    }}
+                    title="Gespeichertes Logo löschen"
+                    aria-label={`${asset.originalFilename} löschen`}
+                    className="absolute right-0.5 top-0.5 rounded bg-white/90 p-0.5 text-zinc-400 opacity-0 shadow-sm transition-opacity hover:text-red-600 focus:opacity-100 group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </div>

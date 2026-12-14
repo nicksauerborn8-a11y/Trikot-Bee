@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type { LoginInput, RegisterInput, UserDTO } from '@trikot-bee/shared';
 import { DomainError } from '../domain/errors.js';
 import {
@@ -45,12 +45,22 @@ async function issueTokenPair(
     config.jwtRefreshSecret
   );
 
+  const nowIso = new Date().toISOString();
+  await db
+    .delete(refreshTokens)
+    .where(
+      and(
+        eq(refreshTokens.userId, user.id),
+        or(lt(refreshTokens.expiresAt, nowIso), isNotNull(refreshTokens.revokedAt))
+      )
+    );
+
   await db.insert(refreshTokens).values({
     id: crypto.randomUUID(),
     userId: user.id,
     tokenHash: await hashRefreshToken(refreshToken),
     expiresAt: expiresAt.toISOString(),
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
   });
 
   return { accessToken, refreshToken };
@@ -156,9 +166,9 @@ export async function rotateRefreshToken(
   const tokenHash = await hashRefreshToken(rawRefreshToken);
   const nowIso = new Date().toISOString();
 
-  const [stored] = await db
-    .select()
-    .from(refreshTokens)
+  const [revoked] = await db
+    .update(refreshTokens)
+    .set({ revokedAt: nowIso })
     .where(
       and(
         eq(refreshTokens.tokenHash, tokenHash),
@@ -167,16 +177,11 @@ export async function rotateRefreshToken(
         gt(refreshTokens.expiresAt, nowIso)
       )
     )
-    .limit(1);
+    .returning({ id: refreshTokens.id });
 
-  if (!stored) {
+  if (!revoked) {
     throw new DomainError('INVALID_REFRESH_TOKEN', 401, 'Refresh-Token ungültig oder widerrufen.');
   }
-
-  await db
-    .update(refreshTokens)
-    .set({ revokedAt: nowIso })
-    .where(eq(refreshTokens.id, stored.id));
 
   const [user] = await db
     .select()

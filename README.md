@@ -44,7 +44,7 @@ trikot-bee/
 
 Die vollständige Einrichtung (D1-Datenbank, R2-Bucket, Secrets, Migrationen und Deployment) steht in [`CLOUDFLARE_SETUP.md`](./CLOUDFLARE_SETUP.md).
 
-Kurzfassung für lokale Entwicklung mit Wrangler (inkl. geseedetem Demo-Admin `admin@trikot-bee.local` / `Admin1234!`):
+Kurzfassung für lokale Entwicklung mit Wrangler (Admin-Zugang nach dem Seeden über einen neu registrierten User + `role = 'ADMIN'` in D1 oder per Passwort-Hash-Update aktivieren):
 
 ```bash
 pnpm install

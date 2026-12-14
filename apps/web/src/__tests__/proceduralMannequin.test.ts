@@ -233,4 +233,29 @@ describe('buildMannequinGroup', () => {
     const defaultHips = defaultM.getObjectByName('mannequin_hips') as THREE.Mesh;
     expect((defaultHips.material as THREE.MeshPhysicalMaterial).color.getHexString()).toBe('17191f');
   });
+
+  it('orients arm loft normals strictly outward on both left and right mannequin arms', () => {
+    const mannequin = buildMannequinGroup('set-in', 'natural');
+    for (const [name, dir] of [
+      ['mannequin_arm_left', -1],
+      ['mannequin_arm_right', 1],
+    ] as const) {
+      const arm = mannequin.getObjectByName(name) as THREE.Mesh;
+      const pos = arm.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const norm = arm.geometry.getAttribute('normal') as THREE.BufferAttribute;
+      let dotSum = 0;
+      let count = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        // Upper/forearm sleeve shaft where radial vector points away from centerline x ≈ dir * 0.48
+        if (y > -0.4 && y < 0.2) {
+          const cx = dir * 0.47;
+          dotSum += (pos.getX(i) - cx) * norm.getX(i) + (pos.getZ(i) - 0.02) * norm.getZ(i);
+          count++;
+        }
+      }
+      expect(count).toBeGreaterThan(100);
+      expect(dotSum / count).toBeGreaterThan(0.03);
+    }
+  });
 });

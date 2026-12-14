@@ -18,6 +18,7 @@ import {
   submitDesignToContest,
   updateContest,
 } from '../../application/contestService.js';
+import { DomainError } from '../../domain/errors.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 
@@ -57,7 +58,15 @@ contestRoutes.patch('/api/v1/contests/:id', requireRole('MODERATOR', 'ADMIN'), a
 contestRoutes.post('/api/v1/contests/:id/start', requireRole('MODERATOR', 'ADMIN'), async (c) => {
   const { id } = contestIdParams.parse({ id: c.req.param('id') });
   const rawBody = await c.req.text();
-  const input = startContestSchema.parse(rawBody.trim() ? JSON.parse(rawBody) : {});
+  let parsedBody: unknown = {};
+  if (rawBody.trim()) {
+    try {
+      parsedBody = JSON.parse(rawBody);
+    } catch {
+      throw new DomainError('BAD_REQUEST', 400, 'Ungültiger JSON-Body.');
+    }
+  }
+  const input = startContestSchema.parse(parsedBody);
   const contest = await startContest(c.get('db'), id, input);
   return c.json({ contest }, 200);
 });

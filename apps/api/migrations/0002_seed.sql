@@ -50,7 +50,7 @@ INSERT OR IGNORE INTO users (id, username, email, password_hash, role) VALUES
     '00000000-0000-4000-8000-000000000001',
     'admin',
     'admin@trikot-bee.local',
-    'pbkdf2_sha256$100000$9a7a83c3b621ae59f105b2b988ea5445$bf9249bbfe7fd826a47bb981d5884d9a597ce7e88f26c7b0d97fd72d351de598',
+    'disabled_rotate_before_login',
     'ADMIN'
   );
 

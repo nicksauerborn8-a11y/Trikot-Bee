@@ -454,6 +454,20 @@ export async function submitDesignToContest(
     );
   }
 
+  const [alreadySubmitted] = await db
+    .select({ id: contestSubmissions.id })
+    .from(contestSubmissions)
+    .where(and(eq(contestSubmissions.contestId, contestId), eq(contestSubmissions.userId, userId)))
+    .limit(1);
+
+  if (alreadySubmitted) {
+    throw new DomainError(
+      'ALREADY_SUBMITTED',
+      409,
+      'Du hast bereits ein Trikot in diesem Wettbewerb eingereicht.'
+    );
+  }
+
   const [frozenFrontKey, frozenBackKey] = await Promise.all([
     cloneSnapshotObject(bucket, design.previewFrontKey, contestId, 'front'),
     cloneSnapshotObject(bucket, design.previewBackKey, contestId, 'back'),
@@ -495,6 +509,10 @@ export async function submitDesignToContest(
       hasVoted: false,
     };
   } catch (err: unknown) {
+    await Promise.all([
+      deleteObject(bucket, frozenFrontKey).catch(() => {}),
+      deleteObject(bucket, frozenBackKey).catch(() => {}),
+    ]);
     if (isUniqueConstraintError(err)) {
       throw new DomainError(
         'ALREADY_SUBMITTED',
@@ -575,7 +593,7 @@ export async function castContestVote(
         contestId,
         input.submissionId,
         voterId,
-        input.weight,
+        1, // Server-side enforced single-vote weight regardless of client input
         createdAt,
         contestId,
         voterId,

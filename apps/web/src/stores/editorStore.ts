@@ -32,7 +32,7 @@ interface EditorState {
   removeCustomText: (id: string) => void;
   undo: () => void;
   redo: () => void;
-  loadDesign: (design: DesignDTO) => void;
+  loadDesign: (design: DesignDTO, options?: { asCopy?: boolean }) => void;
   resetDesign: (templateId?: string | null) => void;
   markSaved: (design: DesignDTO) => void;
 }
@@ -178,17 +178,26 @@ export const useEditorStore = create<EditorState>((set) => ({
       };
     }),
 
-  loadDesign: (design) =>
+  loadDesign: (design, options) => {
+    const mergedConfig: DesignConfig = {
+      ...structuredClone(DEFAULT_DESIGN_CONFIG),
+      ...structuredClone(design.configJson),
+    };
+    const asCopy = Boolean(options?.asCopy);
+    const copyTitle = design.title.startsWith('Kopie von ')
+      ? design.title
+      : `Kopie von ${design.title}`.slice(0, 100);
     set({
-      designId: design.id,
+      designId: asCopy ? null : design.id,
       templateId: design.templateId,
-      title: design.title,
-      isPublic: design.isPublic,
-      config: structuredClone(design.configJson),
+      title: asCopy ? copyTitle : design.title,
+      isPublic: asCopy ? false : design.isPublic,
+      config: mergedConfig,
       past: [],
       future: [],
-      isDirty: false,
-    }),
+      isDirty: asCopy,
+    });
+  },
 
   resetDesign: (templateId) =>
     set((state) => ({
