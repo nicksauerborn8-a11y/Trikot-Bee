@@ -2060,7 +2060,7 @@ export class UvCanvasManager {
   private readonly maskCache = new Map<string, HTMLCanvasElement>();
   private rafId: number | null = null;
   private renderSeq = 0;
-  private pendingRender: { config: DesignConfig; zones: UvZones } | null = null;
+  private pendingRender: { config: DesignConfig; zones: UvZones; skipBadges: boolean } | null = null;
   private disposed = false;
   private readonly onRendered?: () => void;
 
@@ -2100,18 +2100,19 @@ export class UvCanvasManager {
 
   public scheduleRender(
     config: DesignConfig,
-    zones: UvZones = DEFAULT_UV_ZONES
+    zones: UvZones = DEFAULT_UV_ZONES,
+    skipBadges = false
   ): void {
     if (this.disposed) return;
-    this.pendingRender = { config, zones };
+    this.pendingRender = { config, zones, skipBadges };
 
     if (this.rafId !== null) return;
     this.rafId = window.requestAnimationFrame(() => {
       this.rafId = null;
       if (this.disposed || !this.pendingRender) return;
-      const { config: nextConfig, zones: nextZones } = this.pendingRender;
+      const { config: nextConfig, zones: nextZones, skipBadges: nextSkip } = this.pendingRender;
       this.pendingRender = null;
-      void this.render(nextConfig, nextZones);
+      void this.render(nextConfig, nextZones, nextSkip);
     });
   }
 
@@ -2968,21 +2969,24 @@ export class UvCanvasManager {
 
   public async render(
     config: DesignConfig,
-    zones: UvZones = DEFAULT_UV_ZONES
+    zones: UvZones = DEFAULT_UV_ZONES,
+    skipBadges = false
   ): Promise<void> {
     if (this.disposed) return;
     const seq = ++this.renderSeq;
 
     // Preload images & Google Fonts BEFORE clearing canvas to prevent async flicker & selection races
     const mfgUrl =
-      config.manufacturer === 'custom'
-        ? config.customManufacturerLogoUrl ?? null
-        : getManufacturerDataUrl(config.manufacturer, config.manufacturerLogoColor, {
-            mode: config.manufacturerLogoMode,
-            colors: config.manufacturerLogoColors,
-            style: config.manufacturerLogoGradientStyle,
-            angle: config.manufacturerLogoGradientAngle,
-          });
+      skipBadges
+        ? null
+        : config.manufacturer === 'custom'
+          ? config.customManufacturerLogoUrl ?? null
+          : getManufacturerDataUrl(config.manufacturer, config.manufacturerLogoColor, {
+              mode: config.manufacturerLogoMode,
+              colors: config.manufacturerLogoColors,
+              style: config.manufacturerLogoGradientStyle,
+              angle: config.manufacturerLogoGradientAngle,
+            });
 
     const fontsUsed = new Set<string>([
       config.back.fontFamily,
@@ -2996,18 +3000,20 @@ export class UvCanvasManager {
         : Promise.resolve();
 
     const [mfgImg, overlayImg, loadedLogos] = await Promise.all([
-      mfgUrl && config.manufacturerLogoPosition !== 'hidden'
+      !skipBadges && mfgUrl && config.manufacturerLogoPosition !== 'hidden'
         ? this.loadImage(mfgUrl)
         : Promise.resolve(null),
       config.customOverlay?.assetUrl
         ? this.loadImage(config.customOverlay.assetUrl)
         : Promise.resolve(null),
-      Promise.all(
-        config.logos.map(async (logo) => ({
-          logo,
-          img: await this.loadImage(logo.assetUrl),
-        }))
-      ),
+      skipBadges
+        ? Promise.resolve([])
+        : Promise.all(
+            config.logos.map(async (logo) => ({
+              logo,
+              img: await this.loadImage(logo.assetUrl),
+            }))
+          ),
       fontLoadPromise,
     ]);
 
@@ -3210,8 +3216,8 @@ export class UvCanvasManager {
       stampBackFlockRelief(numStr, backCenterX, TEXTURE_SIZE * 0.41, numSize);
     }
 
-    // 6. Manufacturer mark (with 1:1 proportions, positioning, scale, 3D contact shadow & relief bump)
-    if (mfgImg && mfgUrl && config.manufacturerLogoPosition !== 'hidden') {
+    // 6. Manufacturer mark (rendered via Badge3DManager on procedural cuts; 2D fallback for custom GLBs)
+    if (!skipBadges && mfgImg && mfgUrl && config.manufacturerLogoPosition !== 'hidden') {
       const mfgZone =
         config.manufacturerLogoPosition === 'chest_center'
           ? { x: 0.205, y: 0.225, width: 0.09, height: 0.075 }
@@ -3284,8 +3290,9 @@ export class UvCanvasManager {
       }
     }
 
-    // 7. User placed logos & official patches (1:1 aspect, panel clipping, 3D contact shadow & bump relief)
-    for (const { logo, img } of loadedLogos) {
+    // 7. User placed logos & official patches (2D fallback only for custom GLBs; procedural uses Badge3DManager)
+    if (!skipBadges) {
+      for (const { logo, img } of loadedLogos) {
       if (!img) continue;
       const zone = zones[logo.zone] ?? DEFAULT_UV_ZONES[logo.zone];
       if (!zone) continue;
@@ -3351,6 +3358,7 @@ export class UvCanvasManager {
         logo.opacity,
         logoClip
       );
+      }
     }
 
     // 8. Free custom texts placed anywhere on the jersey (clipped strictly to their UV panel)

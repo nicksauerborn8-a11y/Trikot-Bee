@@ -12,7 +12,11 @@ import {
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { DesignConfig, UvZones } from '@trikot-bee/shared';
+import { DEFAULT_UV_ZONES, type DesignConfig, type UvZones } from '@trikot-bee/shared';
+import {
+  Badge3DManager,
+  disposeBadgeGroupGeometryAndMaterials,
+} from './badge3D';
 import { createFabricPbrMaps } from './pbrTextures';
 import {
   buildProceduralJerseyGroup,
@@ -95,6 +99,7 @@ function JerseyScene({
     progress: number;
   } | null>(null);
   const [loadedGltf, setLoadedGltf] = useState<THREE.Group | null>(null);
+  const [badges3DGroup, setBadges3DGroup] = useState<THREE.Group | null>(null);
 
   const bgPreset = useMemo(() => getStudioBackgroundPreset(background), [background]);
   const fallbackBgTexture = useMemo(() => createStudioBackgroundTexture(background), [background]);
@@ -176,18 +181,14 @@ function JerseyScene({
     }
   }, [size.width, size.height, invalidate]);
 
-  // Persistent single UvCanvasManager & calibrated PBR maps per editor session (zero VRAM leaks)
+  // Persistent single UvCanvasManager, Badge3DManager & calibrated PBR maps per session (zero VRAM leaks)
   const uvManager = useMemo(() => new UvCanvasManager(() => invalidate()), [invalidate]);
+  const badgeManager = useMemo(() => new Badge3DManager(), []);
   const pbrMaps = useMemo(() => createFabricPbrMaps(256), []);
 
   const jerseyMaterial = useMemo(() => {
     return new THREE.MeshPhysicalMaterial({
       map: uvManager.texture,
-      bumpMap: uvManager.reliefTexture,
-      bumpScale: 0.015,
-      clearcoat: 0.58,
-      clearcoatRoughness: 0.26,
-      clearcoatMap: uvManager.reliefTexture,
       normalMap: pbrMaps.normalMap,
       normalScale: new THREE.Vector2(0.52, 0.52),
       roughnessMap: pbrMaps.roughnessMap,
@@ -393,7 +394,7 @@ function JerseyScene({
 
   useEffect(() => {
     invalidate();
-  }, [proceduralGroup, stripeRibbonsGroup, mannequinGroup, loadedGltf, autoRotate, invalidate]);
+  }, [proceduralGroup, stripeRibbonsGroup, mannequinGroup, badges3DGroup, loadedGltf, autoRotate, invalidate]);
 
   // Smooth cubic camera-preset glide & demand-driven turntable updates (zero idle GPU work)
   useFrame((_, delta) => {
@@ -420,10 +421,102 @@ function JerseyScene({
     }
   });
 
-  // Trigger throttled 2D UV canvas repaint on any design config change
+  // Trigger throttled 2D UV canvas repaint (skipping badges when real 3D Badge3DManager handles them)
   useEffect(() => {
-    uvManager.scheduleRender(config, uvZones);
-  }, [config, uvZones, uvManager]);
+    uvManager.scheduleRender(config, uvZones, !loadedGltf);
+  }, [
+    loadedGltf,
+    uvZones,
+    uvManager,
+    config.baseColor,
+    config.sleeveColor,
+    config.accentColor,
+    config.secondaryAccentColor,
+    config.collarColor,
+    config.cuffColor,
+    config.trimColor,
+    config.pattern,
+    config.patternScale,
+    config.patternOpacity,
+    config.sleevePattern,
+    config.shoulderTrim,
+    config.sidePanel,
+    config.collarTrim,
+    config.cuffTrim,
+    config.frontNumber,
+    config.collarText,
+    config.back,
+    config.customTexts,
+    config.customOverlay,
+    loadedGltf ? config.manufacturer : null,
+    loadedGltf ? config.manufacturerLogoColor : null,
+    loadedGltf ? config.manufacturerLogoMode : null,
+    loadedGltf ? config.manufacturerLogoColors : null,
+    loadedGltf ? config.manufacturerLogoGradientStyle : null,
+    loadedGltf ? config.manufacturerLogoGradientAngle : null,
+    loadedGltf ? config.manufacturerLogoScale : null,
+    loadedGltf ? config.manufacturerLogoOffsetX : null,
+    loadedGltf ? config.manufacturerLogoOffsetY : null,
+    loadedGltf ? config.manufacturerLogoPosition : null,
+    loadedGltf ? config.customManufacturerLogoUrl : null,
+    loadedGltf ? config.customManufacturerLogoTintMode : null,
+    loadedGltf ? config.customManufacturerLogoTintColors : null,
+    loadedGltf ? config.customManufacturerLogoTintAngle : null,
+    loadedGltf ? config.logos : null,
+  ]);
+
+  // Build real extruded 3D conformed badges (manufacturer emblem, official patches & user logos)
+  useEffect(() => {
+    if (loadedGltf) {
+      setBadges3DGroup(null);
+      return;
+    }
+
+    let cancelled = false;
+    void badgeManager.buildGroup(config, uvZones ?? DEFAULT_UV_ZONES).then((group) => {
+      if (cancelled || !group) {
+        if (group) disposeBadgeGroupGeometryAndMaterials(group);
+        return;
+      }
+      setBadges3DGroup(group);
+      invalidate();
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    loadedGltf,
+    badgeManager,
+    uvZones,
+    invalidate,
+    config.cut,
+    config.accentColor,
+    config.manufacturer,
+    config.manufacturerLogoColor,
+    config.manufacturerLogoMode,
+    config.manufacturerLogoColors,
+    config.manufacturerLogoGradientStyle,
+    config.manufacturerLogoGradientAngle,
+    config.manufacturerLogoScale,
+    config.manufacturerLogoOffsetX,
+    config.manufacturerLogoOffsetY,
+    config.manufacturerLogoPosition,
+    config.customManufacturerLogoUrl,
+    config.customManufacturerLogoTintMode,
+    config.customManufacturerLogoTintColors,
+    config.customManufacturerLogoTintAngle,
+    config.logos,
+  ]);
+
+  // Dispose previous 3D badge geometries/materials on rebuild (preserving cached textures)
+  useEffect(() => {
+    return () => {
+      if (badges3DGroup) {
+        disposeBadgeGroupGeometryAndMaterials(badges3DGroup);
+      }
+    };
+  }, [badges3DGroup]);
 
   // Strict GPU cleanup on unmount
   useEffect(() => {
@@ -433,12 +526,13 @@ function JerseyScene({
         disposeSceneResources(container, uvManager.texture);
       }
       uvManager.dispose();
+      badgeManager.dispose();
       pbrMaps.dispose();
       jerseyMaterial.dispose();
       innerMaterial.dispose();
       stripeMaterial.dispose();
     };
-  }, [uvManager, pbrMaps, jerseyMaterial, innerMaterial, stripeMaterial]);
+  }, [uvManager, badgeManager, pbrMaps, jerseyMaterial, innerMaterial, stripeMaterial]);
 
   const hasMannequin = mannequinMode !== 'none' && !loadedGltf;
 
@@ -541,6 +635,7 @@ function JerseyScene({
             {mannequinGroup && <primitive object={mannequinGroup} />}
             {proceduralGroup && <primitive object={proceduralGroup} />}
             {stripeRibbonsGroup && <primitive object={stripeRibbonsGroup} />}
+            {badges3DGroup && <primitive object={badges3DGroup} />}
           </>
         )}
       </group>

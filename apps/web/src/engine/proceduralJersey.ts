@@ -318,6 +318,90 @@ export function sampleSleevePoint(
 }
 
 /**
+ * Computes exact outward surface normal on a sleeve via finite differences matching buildSleeveGeometry winding.
+ */
+export function sampleSleeveNormal(
+  side: 'left' | 'right',
+  cut: JerseyCut,
+  t: number,
+  theta: number
+): THREE.Vector3 {
+  const epsT = 0.005;
+  const epsA = 0.015;
+  const t0 = Math.max(0, t - epsT);
+  const t1 = Math.min(1, t + epsT);
+  const pT0 = sampleSleevePoint(side, cut, t0, theta);
+  const pT1 = sampleSleevePoint(side, cut, t1, theta);
+  const pA0 = sampleSleevePoint(side, cut, t, theta - epsA);
+  const pA1 = sampleSleevePoint(side, cut, t, theta + epsA);
+
+  const dT = pT1.sub(pT0);
+  const dA = pA1.sub(pA0);
+  const n = new THREE.Vector3();
+  if (side === 'right') {
+    n.crossVectors(dT, dA);
+  } else {
+    n.crossVectors(dA, dT);
+  }
+  return n.normalize();
+}
+
+export type JerseySurfacePanel = 'front' | 'back' | 'sleeve_left' | 'sleeve_right';
+
+/**
+ * Samples the exact 3D position and outward unit normal on any jersey UV island for a given cut & (u, v).
+ */
+export function sampleJerseySurfaceAtUv(
+  cut: JerseyCut,
+  panel: JerseySurfacePanel,
+  u: number,
+  v: number
+): { position: THREE.Vector3; normal: THREE.Vector3 } {
+  if (panel === 'front') {
+    const cu = THREE.MathUtils.clamp(u, 0.025, 0.475);
+    const cv = THREE.MathUtils.clamp(v, 0.085, 0.695);
+    const localT = (0.48 - cu) / 0.46;
+    const theta = localT * Math.PI;
+    const t = THREE.MathUtils.clamp((0.7 - cv) / 0.62, 0.005, 0.99);
+    return {
+      position: sampleTorsoPoint(t, theta, cut),
+      normal: sampleTorsoNormal(t, theta, cut),
+    };
+  }
+  if (panel === 'back') {
+    const cu = THREE.MathUtils.clamp(u, 0.525, 0.975);
+    const cv = THREE.MathUtils.clamp(v, 0.085, 0.695);
+    const localT = (0.98 - cu) / 0.46;
+    const theta = Math.PI + localT * Math.PI;
+    const t = THREE.MathUtils.clamp((0.7 - cv) / 0.62, 0.005, 0.99);
+    return {
+      position: sampleTorsoPoint(t, theta, cut),
+      normal: sampleTorsoNormal(t, theta, cut),
+    };
+  }
+  if (panel === 'sleeve_left') {
+    const cu = THREE.MathUtils.clamp(u, 0.025, 0.475);
+    const cv = THREE.MathUtils.clamp(v, 0.725, 0.955);
+    const s = (0.48 - cu) / 0.46;
+    const theta = s * Math.PI * 2;
+    const t = THREE.MathUtils.clamp((cv - 0.72) / 0.24, 0.02, 0.98);
+    return {
+      position: sampleSleevePoint('left', cut, t, theta),
+      normal: sampleSleeveNormal('left', cut, t, theta),
+    };
+  }
+  const cu = THREE.MathUtils.clamp(u, 0.525, 0.975);
+  const cv = THREE.MathUtils.clamp(v, 0.725, 0.955);
+  const s = (cu - 0.52) / 0.46;
+  const theta = s * Math.PI * 2;
+  const t = THREE.MathUtils.clamp((cv - 0.72) / 0.24, 0.02, 0.98);
+  return {
+    position: sampleSleevePoint('right', cut, t, theta),
+    normal: sampleSleeveNormal('right', cut, t, theta),
+  };
+}
+
+/**
  * Builds a contoured sleeve conformed directly onto the torso's anatomical armscye
  * with exact torso-surface normal blending across the shoulder cap:
  * - Left sleeve:  u in [0.02, 0.48], v in [0.72, 0.96] (outer-top ridge at u = 0.25)
