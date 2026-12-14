@@ -27,7 +27,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'league',
     assetUrl: '/patches/bundesliga.svg',
     defaultZone: 'sleeve_right',
-    defaultScale: 0.85,
+    defaultScale: 0.92,
   },
   {
     id: 'bundesliga-2',
@@ -35,7 +35,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'league',
     assetUrl: '/patches/bundesliga-2.svg',
     defaultZone: 'sleeve_right',
-    defaultScale: 0.85,
+    defaultScale: 0.92,
   },
   {
     id: 'dfb-pokal',
@@ -43,7 +43,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'league',
     assetUrl: '/patches/dfb-pokal.svg',
     defaultZone: 'sleeve_right',
-    defaultScale: 0.85,
+    defaultScale: 0.92,
   },
   {
     id: 'premier-league',
@@ -51,7 +51,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'league',
     assetUrl: '/patches/premier-league.svg',
     defaultZone: 'sleeve_right',
-    defaultScale: 0.85,
+    defaultScale: 0.92,
   },
   {
     id: 'laliga',
@@ -59,7 +59,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'league',
     assetUrl: '/patches/laliga.svg',
     defaultZone: 'sleeve_right',
-    defaultScale: 0.85,
+    defaultScale: 0.92,
   },
   {
     id: 'serie-a',
@@ -67,7 +67,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'league',
     assetUrl: '/patches/serie-a.svg',
     defaultZone: 'sleeve_right',
-    defaultScale: 0.85,
+    defaultScale: 0.92,
   },
   {
     id: 'ligue-1',
@@ -75,7 +75,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'league',
     assetUrl: '/patches/ligue-1.svg',
     defaultZone: 'sleeve_right',
-    defaultScale: 0.85,
+    defaultScale: 0.92,
   },
   {
     id: 'ucl-starball',
@@ -83,7 +83,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'europe',
     assetUrl: '/patches/ucl-starball.svg',
     defaultZone: 'sleeve_right',
-    defaultScale: 0.88,
+    defaultScale: 0.92,
   },
   {
     id: 'uefa-respect',
@@ -91,7 +91,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'europe',
     assetUrl: '/patches/uefa-respect.svg',
     defaultZone: 'sleeve_left',
-    defaultScale: 0.85,
+    defaultScale: 0.92,
   },
   {
     id: 'uel',
@@ -99,7 +99,7 @@ export const OFFICIAL_PATCHES: readonly OfficialPatch[] = [
     category: 'europe',
     assetUrl: '/patches/uel.svg',
     defaultZone: 'sleeve_right',
-    defaultScale: 0.85,
+    defaultScale: 0.92,
   },
   {
     id: 'fifa-world-champions',

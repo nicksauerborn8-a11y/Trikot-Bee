@@ -150,6 +150,16 @@ const PATTERN_OPTIONS: Array<{
   { id: 'xmas-gift-ribbon', label: 'Geschenkband', category: 'christmas' },
   { id: 'xmas-reindeer-knit', label: 'Rentier-Strick', category: 'christmas' },
   { id: 'xmas-holly-diamonds', label: 'Stechpalme & Rauten', category: 'christmas' },
+  { id: 'xmas-santa-belt', label: 'Nikolaus-Gürtel', category: 'christmas' },
+  { id: 'xmas-nutcracker', label: 'Nussknacker', category: 'christmas' },
+  { id: 'xmas-ugly-sweater', label: 'Ugly Sweater', category: 'christmas' },
+  { id: 'xmas-baubles', label: 'Christbaumkugeln', category: 'christmas' },
+  { id: 'xmas-gingerbread', label: 'Lebkuchen-Zickzack', category: 'christmas' },
+  { id: 'xmas-tartan-festive', label: 'Festtags-Tartan', category: 'christmas' },
+  { id: 'xmas-aurora-winter', label: 'Polarlichter', category: 'christmas' },
+  { id: 'xmas-snow-flurry', label: 'Schneegestöber', category: 'christmas' },
+  { id: 'xmas-bells-wreath', label: 'Glocken & Kranz', category: 'christmas' },
+  { id: 'xmas-winter-village', label: 'Winterdorf', category: 'christmas' },
 ];
 
 const FONT_OPTIONS: FontFamily[] = [
@@ -217,6 +227,7 @@ export function EditorPage() {
 
   const [tab, setTab] = useState<InspectorTab>('cut');
   const [patternCategory, setPatternCategory] = useState<PatternCategory>('all');
+  const [presetCategory, setPresetCategory] = useState<'all' | 'classic' | 'christmas'>('all');
   const [cameraView, setCameraView] = useState<CameraViewPreset | null>('front');
   const [bgMenuOpen, setBgMenuOpen] = useState(false);
   const [selectedZone, setSelectedZone] = useState<LogoZoneId>('chest_left');
@@ -762,7 +773,7 @@ export function EditorPage() {
           <ThreeJerseyViewport
             ref={viewportRef}
             config={config}
-            uvZones={activeTemplate?.uvZones ?? DEFAULT_UV_ZONES}
+            uvZones={activeTemplate?.meshUrl ? activeTemplate.uvZones : DEFAULT_UV_ZONES}
             meshUrl={activeTemplate?.meshUrl}
             mannequinMode={mannequinMode}
             background={studioBackground}
@@ -1140,11 +1151,39 @@ export function EditorPage() {
               </div>
 
               <div className="space-y-2.5 border-t border-hairline pt-5">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-                  Pro-Vorlagen (1-Klick)
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                    Pro-Vorlagen (1-Klick)
+                  </p>
+                  <div className="inline-flex rounded border border-hairline p-0.5 text-[10px]">
+                    {(
+                      [
+                        { id: 'all', label: 'Alle' },
+                        { id: 'classic', label: 'Klassisch' },
+                        { id: 'christmas', label: 'Weihnachten' },
+                      ] as const
+                    ).map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setPresetCategory(cat.id)}
+                        className={`rounded px-1.5 py-0.5 font-medium transition-colors ${
+                          presetCategory === cat.id
+                            ? 'bg-ink text-white'
+                            : 'text-zinc-500 hover:text-ink'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {KIT_PRESETS.map((preset) => (
+                  {KIT_PRESETS.filter((preset) => {
+                    if (presetCategory === 'christmas') return preset.id.startsWith('xmas-');
+                    if (presetCategory === 'classic') return !preset.id.startsWith('xmas-');
+                    return true;
+                  }).map((preset) => (
                     <button
                       key={preset.id}
                       type="button"

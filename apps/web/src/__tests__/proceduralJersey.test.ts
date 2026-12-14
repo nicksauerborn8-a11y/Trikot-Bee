@@ -560,4 +560,29 @@ describe('buildProceduralJerseyGroup — watertight natural mesh', () => {
     expect(Number.isFinite(flapBox.min.y)).toBe(true);
     expect(flapBox.max.y).toBeGreaterThan(0.54);
   });
+
+  it('places sleeve_left and sleeve_right patches strictly underneath short-sleeve three-stripes and unmirrored', () => {
+    const shortStripesUvEnd = 0.72 + 0.42 * 0.24; // 0.8208
+    const cuffUvStart = 0.92;
+
+    const leftZone = DEFAULT_UV_ZONES.sleeve_left!;
+    const rightZone = DEFAULT_UV_ZONES.sleeve_right!;
+
+    // Centered directly on outer sleeve ridge (u = 0.25 left, u = 0.75 right)
+    expect(leftZone.x + leftZone.width / 2).toBeCloseTo(0.25, 4);
+    expect(rightZone.x + rightZone.width / 2).toBeCloseTo(0.75, 4);
+
+    // Strictly below Adidas 3-stripes end and strictly above cuff border
+    expect(leftZone.y).toBeGreaterThan(shortStripesUvEnd);
+    expect(rightZone.y).toBeGreaterThan(shortStripesUvEnd);
+    expect(leftZone.y + leftZone.height).toBeLessThan(cuffUvStart);
+    expect(rightZone.y + rightZone.height).toBeLessThan(cuffUvStart);
+
+    // Left sleeve horizontal UVs increase toward back-to-front correctly (unmirrored: s=0 at u=0.48 -> s=1 at u=0.02)
+    const { outer, inner } = makeTestMaterials();
+    const group = buildProceduralJerseyGroup('set-in', outer, inner);
+    const leftSleeve = group.getObjectByName('sleeve_left') as THREE.Mesh;
+    const leftUv = leftSleeve.geometry.getAttribute('uv') as THREE.BufferAttribute;
+    expect(leftUv.getX(0)).toBeCloseTo(0.48, 3);
+  });
 });

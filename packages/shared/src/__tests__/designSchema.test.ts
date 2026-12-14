@@ -544,7 +544,8 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
       'starburst-crest',
     ] as const;
 
-    expect(patternTypeSchema.options).toHaveLength(53);
+    expect(patternTypeSchema.options).toHaveLength(63);
+    expect(studioBackgroundIdSchema.parse('christmas-studio')).toBe('christmas-studio');
     expect(patternTypeSchema.parse('tricolor-band')).toBe('tricolor-band');
     for (const p of new14Patterns) {
       expect(patternTypeSchema.parse(p)).toBe(p);
@@ -615,8 +616,9 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
     expect(DEFAULT_DESIGN_CONFIG.back.gradientAngle).toBe(90);
   });
 
-  it('includes 23 KIT_PRESETS including Christmas presets and validates every preset cleanly', () => {
-    expect(KIT_PRESETS).toHaveLength(23);
+  it('includes 33 KIT_PRESETS including 17 Christmas presets and validates every preset cleanly', () => {
+    expect(KIT_PRESETS).toHaveLength(33);
+    expect(KIT_PRESETS.filter((p) => p.id.startsWith('xmas-'))).toHaveLength(17);
     for (const id of [
       'milano-marble',
       'tokyo-halftone',
@@ -629,6 +631,16 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
       'xmas-candy-stripes',
       'xmas-reindeer-club',
       'xmas-gift-wrap',
+      'xmas-santa-claus',
+      'xmas-nutcracker-royal',
+      'xmas-ugly-knit',
+      'xmas-bauble-glam',
+      'xmas-gingerbread-warm',
+      'xmas-holiday-tartan',
+      'xmas-polar-lights',
+      'xmas-blizzard-white',
+      'xmas-golden-bells',
+      'xmas-alpine-village',
     ]) {
       const preset = KIT_PRESETS.find((p) => p.id === id);
       expect(preset).toBeDefined();
@@ -648,6 +660,16 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
       'xmas-gift-ribbon',
       'xmas-reindeer-knit',
       'xmas-holly-diamonds',
+      'xmas-santa-belt',
+      'xmas-nutcracker',
+      'xmas-ugly-sweater',
+      'xmas-baubles',
+      'xmas-gingerbread',
+      'xmas-tartan-festive',
+      'xmas-aurora-winter',
+      'xmas-snow-flurry',
+      'xmas-bells-wreath',
+      'xmas-winter-village',
     ]) {
       expect(patternTypeSchema.parse(pat)).toBe(pat);
     }

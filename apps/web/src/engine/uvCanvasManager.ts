@@ -1643,6 +1643,450 @@ export class UvCanvasManager {
             }
           }
         }
+      } else if (pattern === 'xmas-santa-belt') {
+        const midX = panelX + panelW * 0.5;
+        const placketW = Math.max(46, 68 * patternScale);
+        const beltY = panelY + panelH * 0.6;
+        const beltH = Math.max(70, 96 * patternScale);
+        const buckleW = beltH * 1.18;
+        // Center fur placket + crisp gold trim lines
+        objects.push(
+          new fabric.Rect({
+            left: midX - placketW * 0.5,
+            top: panelY,
+            width: placketW,
+            height: panelH,
+            fill: '#FFFFFF',
+            opacity: patternOpacity * 0.92,
+          }),
+          new fabric.Rect({
+            left: midX - placketW * 0.5 - 4,
+            top: panelY,
+            width: 4,
+            height: panelH,
+            fill: secondaryAccentColor,
+            opacity: patternOpacity * 0.85,
+          }),
+          new fabric.Rect({
+            left: midX + placketW * 0.5,
+            top: panelY,
+            width: 4,
+            height: panelH,
+            fill: secondaryAccentColor,
+            opacity: patternOpacity * 0.85,
+          }),
+          // Bold belt across lower torso
+          new fabric.Rect({
+            left: panelX,
+            top: beltY - beltH * 0.5,
+            width: panelW,
+            height: beltH,
+            fill: accentColor,
+            opacity: patternOpacity,
+          }),
+          // Metallic belt buckle frame
+          new fabric.Rect({
+            left: midX - buckleW * 0.5,
+            top: beltY - beltH * 0.62,
+            width: buckleW,
+            height: beltH * 1.24,
+            rx: 10,
+            ry: 10,
+            fill: 'transparent',
+            stroke: secondaryAccentColor,
+            strokeWidth: 16,
+            opacity: patternOpacity,
+          }),
+          new fabric.Rect({
+            left: midX - 6,
+            top: beltY - beltH * 0.56,
+            width: 12,
+            height: beltH * 1.12,
+            fill: secondaryAccentColor,
+            opacity: patternOpacity,
+          })
+        );
+      } else if (pattern === 'xmas-nutcracker') {
+        const midX = panelX + panelW * 0.5;
+        const ribSpan = panelW * 0.44 * Math.min(1.25, patternScale);
+        // Vertical royal center placket with trim
+        objects.push(
+          new fabric.Rect({
+            left: midX - 10,
+            top: panelY,
+            width: 20,
+            height: panelH,
+            fill: secondaryAccentColor,
+            opacity: patternOpacity * 0.88,
+          })
+        );
+        // Ceremonial braided gold chest bars & twin button medallions (kept below crest row)
+        const rows = 5;
+        for (let r = 0; r < rows; r++) {
+          const ry = panelY + panelH * (0.34 + r * 0.115);
+          const taper = 1 - r * 0.11;
+          const bw = ribSpan * taper;
+          objects.push(
+            new fabric.Rect({
+              left: midX - bw * 0.5,
+              top: ry - 8,
+              width: bw,
+              height: 16,
+              rx: 8,
+              ry: 8,
+              fill: accentColor,
+              opacity: patternOpacity * 0.94,
+            }),
+            new fabric.Circle({
+              left: midX - bw * 0.5 - 11,
+              top: ry - 11,
+              radius: 11,
+              fill: secondaryAccentColor,
+              stroke: accentColor,
+              strokeWidth: 4,
+              opacity: patternOpacity,
+            }),
+            new fabric.Circle({
+              left: midX + bw * 0.5 - 11,
+              top: ry - 11,
+              radius: 11,
+              fill: secondaryAccentColor,
+              stroke: accentColor,
+              strokeWidth: 4,
+              opacity: patternOpacity,
+            })
+          );
+        }
+        // Contrasting ceremonial hem sash
+        objects.push(
+          new fabric.Rect({
+            left: panelX,
+            top: panelY + panelH * 0.9,
+            width: panelW,
+            height: panelH * 0.04,
+            fill: accentColor,
+            opacity: patternOpacity * 0.9,
+          })
+        );
+      } else if (pattern === 'xmas-ugly-sweater') {
+        const rowTop = panelY + panelH * 0.28;
+        const unit = Math.max(30, 44 * patternScale);
+        // Row 1 & 5: double knitted borders + zigzag
+        addStitchZigzag(rowTop, 20, unit * 0.6, accentColor, 8, patternOpacity * 0.9);
+        addStitchZigzag(rowTop + panelH * 0.42, 20, unit * 0.6, accentColor, 8, patternOpacity * 0.9);
+        // Row 2: festive mini diamond chain
+        const cols = Math.ceil(panelW / unit) + 1;
+        for (let c = 0; c < cols; c++) {
+          const cx = panelX + (c + 0.5) * unit;
+          const dy = rowTop + panelH * 0.11;
+          objects.push(
+            new fabric.Polygon(
+              [
+                { x: cx, y: dy - unit * 0.34 },
+                { x: cx + unit * 0.34, y: dy },
+                { x: cx, y: dy + unit * 0.34 },
+                { x: cx - unit * 0.34, y: dy },
+              ],
+              {
+                fill: c % 2 === 0 ? secondaryAccentColor : accentColor,
+                opacity: patternOpacity * 0.88,
+              }
+            )
+          );
+        }
+        // Row 3: alternating pine trees and snowflakes across middle band
+        const midRowY = rowTop + panelH * 0.26;
+        const itemStep = unit * 1.65;
+        const itemCols = Math.max(3, Math.ceil(panelW / itemStep));
+        for (let i = 0; i < itemCols; i++) {
+          const cx = panelX + (i + 0.5) * itemStep;
+          if (i % 2 === 0) {
+            addSnowflake(cx, midRowY, itemStep * 0.3, accentColor, patternOpacity * 0.92);
+          } else {
+            const h = itemStep * 0.62;
+            const w = itemStep * 0.58;
+            objects.push(
+              new fabric.Polygon(
+                [
+                  { x: cx, y: midRowY - h * 0.5 },
+                  { x: cx + w * 0.5, y: midRowY + h * 0.5 },
+                  { x: cx - w * 0.5, y: midRowY + h * 0.5 },
+                ],
+                { fill: secondaryAccentColor, opacity: patternOpacity * 0.9 }
+              )
+            );
+          }
+        }
+      } else if (pattern === 'xmas-baubles') {
+        const count = Math.max(4, Math.round(6 / patternScale));
+        const step = panelW / count;
+        for (let i = 0; i < count; i++) {
+          const cx = panelX + (i + 0.5) * step;
+          const dropLen = panelH * (0.34 + ((i * 37) % 5) * 0.085);
+          const cy = panelY + dropLen;
+          const r = Math.min(46, step * 0.32 * patternScale);
+          // Delicate hanging cord
+          objects.push(
+            new fabric.Line([cx, panelY + panelH * 0.14, cx, cy - r], {
+              stroke: accentColor,
+              strokeWidth: 4,
+              opacity: patternOpacity * 0.85,
+            }),
+            new fabric.Rect({
+              left: cx - r * 0.22,
+              top: cy - r - 10,
+              width: r * 0.44,
+              height: 12,
+              fill: accentColor,
+              opacity: patternOpacity,
+            }),
+            new fabric.Circle({
+              left: cx - r,
+              top: cy - r,
+              radius: r,
+              fill: i % 2 === 0 ? accentColor : secondaryAccentColor,
+              stroke: accentColor,
+              strokeWidth: 4,
+              opacity: patternOpacity * 0.92,
+            }),
+            // Specular highlight crescent + equator band
+            new fabric.Circle({
+              left: cx - r * 0.5,
+              top: cy - r * 0.5,
+              radius: r * 0.22,
+              fill: '#FFFFFF',
+              opacity: patternOpacity * 0.55,
+            })
+          );
+        }
+      } else if (pattern === 'xmas-gingerbread') {
+        const bandCount = Math.max(3, Math.round(5 / patternScale));
+        const gap = panelH / (bandCount + 1);
+        for (let r = 1; r <= bandCount; r++) {
+          const yTop = panelY + r * gap - 14;
+          addStitchZigzag(
+            yTop,
+            26 * patternScale,
+            42 * patternScale,
+            accentColor,
+            10,
+            patternOpacity * 0.92
+          );
+          if (r < bandCount) {
+            const dotCols = Math.ceil(panelW / 76);
+            for (let c = 0; c < dotCols; c++) {
+              objects.push(
+                new fabric.Circle({
+                  left: panelX + (c + 0.5) * 76 - 9,
+                  top: yTop + gap * 0.5 - 9,
+                  radius: 9,
+                  fill: c % 2 === 0 ? secondaryAccentColor : accentColor,
+                  opacity: patternOpacity * 0.88,
+                })
+              );
+            }
+          }
+        }
+      } else if (pattern === 'xmas-tartan-festive') {
+        const unit = Math.max(110, 165 * patternScale);
+        const broadW = unit * 0.34;
+        for (let x = panelX; x < panelX + panelW; x += unit) {
+          objects.push(
+            new fabric.Rect({
+              left: x,
+              top: panelY,
+              width: broadW,
+              height: panelH,
+              fill: accentColor,
+              opacity: patternOpacity * 0.48,
+            }),
+            new fabric.Rect({
+              left: x + broadW + 14,
+              top: panelY,
+              width: 6,
+              height: panelH,
+              fill: secondaryAccentColor,
+              opacity: patternOpacity * 0.78,
+            })
+          );
+        }
+        for (let y = panelY; y < panelY + panelH; y += unit) {
+          objects.push(
+            new fabric.Rect({
+              left: panelX,
+              top: y,
+              width: panelW,
+              height: broadW,
+              fill: accentColor,
+              opacity: patternOpacity * 0.45,
+            }),
+            new fabric.Rect({
+              left: panelX,
+              top: y + broadW + 14,
+              width: panelW,
+              height: 6,
+              fill: secondaryAccentColor,
+              opacity: patternOpacity * 0.78,
+            })
+          );
+        }
+      } else if (pattern === 'xmas-aurora-winter') {
+        const layers = 4;
+        for (let l = 0; l < layers; l++) {
+          const baseY = panelY + panelH * (0.34 + l * 0.14);
+          const pts: Array<{ x: number; y: number }> = [];
+          const steps = 18;
+          for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            pts.push({
+              x: panelX + t * panelW,
+              y: baseY + Math.sin(t * Math.PI * 2 + l * 1.1) * (46 * patternScale),
+            });
+          }
+          for (let i = steps; i >= 0; i--) {
+            const t = i / steps;
+            pts.push({
+              x: panelX + t * panelW,
+              y:
+                baseY +
+                46 * patternScale +
+                Math.sin(t * Math.PI * 2 + l * 1.1) * (46 * patternScale),
+            });
+          }
+          objects.push(
+            new fabric.Polygon(pts, {
+              fill: l % 2 === 0 ? accentColor : secondaryAccentColor,
+              opacity: patternOpacity * (0.48 - l * 0.06),
+            })
+          );
+        }
+        for (let i = 0; i < 14; i++) {
+          addStar(
+            panelX + ((i * 73 + 29) % 95) * (panelW / 100),
+            panelY + ((i * 41 + 17) % 38) * (panelH / 100),
+            12,
+            4,
+            4,
+            '#FFFFFF',
+            patternOpacity * 0.8
+          );
+        }
+      } else if (pattern === 'xmas-snow-flurry') {
+        const count = Math.max(18, Math.round(32 / patternScale));
+        for (let i = 0; i < count; i++) {
+          const cx = panelX + (((i * 97 + 19) % 100) / 100) * panelW;
+          const cy = panelY + (((i * 61 + 11) % 100) / 100) * panelH;
+          if (i % 4 === 0) {
+            addSnowflake(cx, cy, 24 * patternScale, accentColor, patternOpacity * 0.88);
+          } else {
+            const r = (4 + (i % 4) * 3) * patternScale;
+            objects.push(
+              new fabric.Circle({
+                left: cx - r,
+                top: cy - r,
+                radius: r,
+                fill: i % 2 === 0 ? accentColor : secondaryAccentColor,
+                opacity: patternOpacity * 0.72,
+              })
+            );
+          }
+        }
+      } else if (pattern === 'xmas-bells-wreath') {
+        const step = Math.max(115, 160 * patternScale);
+        const rows = Math.ceil(panelH / step) + 1;
+        const cols = Math.ceil(panelW / step) + 1;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cx = panelX + (c + (r % 2 === 1 ? 0.5 : 0.15)) * step;
+            const cy = panelY + (r + 0.45) * step;
+            const wr = step * 0.3;
+            objects.push(
+              new fabric.Circle({
+                left: cx - wr,
+                top: cy - wr,
+                radius: wr,
+                fill: 'transparent',
+                stroke: accentColor,
+                strokeWidth: 7,
+                opacity: patternOpacity * 0.86,
+              }),
+              // Bell silhouette inside wreath
+              new fabric.Polygon(
+                [
+                  { x: cx, y: cy - wr * 0.45 },
+                  { x: cx + wr * 0.34, y: cy + wr * 0.25 },
+                  { x: cx - wr * 0.34, y: cy + wr * 0.25 },
+                ],
+                { fill: accentColor, opacity: patternOpacity * 0.92 }
+              ),
+              new fabric.Circle({
+                left: cx - 6,
+                top: cy + wr * 0.24,
+                radius: 6,
+                fill: secondaryAccentColor,
+                opacity: patternOpacity,
+              })
+            );
+          }
+        }
+      } else if (pattern === 'xmas-winter-village') {
+        const horizonY = panelY + panelH * 0.94;
+        const houseW = Math.max(76, 112 * patternScale);
+        const count = Math.ceil(panelW / houseW) + 1;
+        // Rolling snow drift base
+        objects.push(
+          new fabric.Rect({
+            left: panelX,
+            top: horizonY - 22,
+            width: panelW,
+            height: panelH * 0.08,
+            fill: accentColor,
+            opacity: patternOpacity * 0.35,
+          })
+        );
+        for (let i = 0; i < count; i++) {
+          const x0 = panelX + i * houseW;
+          const h = panelH * (0.14 + (i % 3) * 0.055);
+          const roofH = h * 0.52;
+          const bodyTop = horizonY - h;
+          const midX = x0 + houseW * 0.45;
+          // House gable & roof
+          objects.push(
+            new fabric.Polygon(
+              [
+                { x: x0 + 6, y: horizonY },
+                { x: x0 + 6, y: bodyTop + roofH },
+                { x: midX, y: bodyTop },
+                { x: x0 + houseW * 0.88, y: bodyTop + roofH },
+                { x: x0 + houseW * 0.88, y: horizonY },
+              ],
+              { fill: accentColor, opacity: patternOpacity * 0.85 }
+            ),
+            // Warm glowing cabin window
+            new fabric.Rect({
+              left: midX - 11,
+              top: bodyTop + roofH + 14,
+              width: 22,
+              height: 26,
+              fill: secondaryAccentColor,
+              opacity: patternOpacity * 0.95,
+            })
+          );
+        }
+        // Starry snow sky above skyline
+        for (let i = 0; i < 16; i++) {
+          const sx = panelX + (((i * 83 + 17) % 98) / 100) * panelW;
+          const sy = panelY + (((i * 37 + 9) % 58) / 100) * panelH;
+          objects.push(
+            new fabric.Circle({
+              left: sx - 4,
+              top: sy - 4,
+              radius: 4,
+              fill: accentColor,
+              opacity: patternOpacity * 0.72,
+            })
+          );
+        }
       }
     }
 

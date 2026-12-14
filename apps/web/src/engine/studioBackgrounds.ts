@@ -1,12 +1,7 @@
 import * as THREE from 'three';
+import type { StudioBackgroundId } from '@trikot-bee/shared';
 
-export type StudioBackgroundId =
-  | 'studio-light'
-  | 'studio-dark'
-  | 'stadium-day'
-  | 'stadium-night'
-  | 'locker-room'
-  | 'bee-gold';
+export type { StudioBackgroundId };
 
 export interface StudioBackgroundPreset {
   id: StudioBackgroundId;
@@ -138,7 +133,7 @@ export const STUDIO_BACKGROUNDS: readonly StudioBackgroundPreset[] = [
   },
   {
     id: 'bee-gold',
-    label: 'BEE Gold',
+    label: 'Bienenwaben',
     swatch: 'linear-gradient(135deg, #F59E0B 0%, #1C1917 100%)',
     imageUrl: '/backgrounds/bee-gold.jpg',
     isDark: true,
@@ -154,6 +149,27 @@ export const STUDIO_BACKGROUNDS: readonly StudioBackgroundPreset[] = [
       keyIntensity: 1.24,
       rimColor: '#FBBF24',
       rimIntensity: 0.94,
+      fillIntensity: 0.28,
+    },
+  },
+  {
+    id: 'christmas-studio',
+    label: 'Weihnachten',
+    swatch: 'linear-gradient(135deg, #064E3B 0%, #B91C1C 55%, #EAB308 100%)',
+    imageUrl: '/backgrounds/christmas-studio.jpg',
+    isDark: true,
+    shadowColor: '#02120C',
+    shadowOpacity: 0.54,
+    envIntensity: 0.38,
+    lighting: {
+      ambientIntensity: 0.32,
+      hemiSky: '#FEF3C7',
+      hemiGround: '#064E3B',
+      hemiIntensity: 0.42,
+      keyColor: '#FEF3C7',
+      keyIntensity: 1.24,
+      rimColor: '#FBBF24',
+      rimIntensity: 0.96,
       fillIntensity: 0.28,
     },
   },

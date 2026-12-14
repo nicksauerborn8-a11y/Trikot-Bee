@@ -77,6 +77,16 @@ export const patternTypeSchema = z.enum([
   'xmas-gift-ribbon',
   'xmas-reindeer-knit',
   'xmas-holly-diamonds',
+  'xmas-santa-belt',
+  'xmas-nutcracker',
+  'xmas-ugly-sweater',
+  'xmas-baubles',
+  'xmas-gingerbread',
+  'xmas-tartan-festive',
+  'xmas-aurora-winter',
+  'xmas-snow-flurry',
+  'xmas-bells-wreath',
+  'xmas-winter-village',
 ]);
 export type PatternType = z.infer<typeof patternTypeSchema>;
 
@@ -266,6 +276,7 @@ export const studioBackgroundIdSchema = z.enum([
   'stadium-night',
   'locker-room',
   'bee-gold',
+  'christmas-studio',
 ]);
 export type StudioBackgroundId = z.infer<typeof studioBackgroundIdSchema>;
 
@@ -360,16 +371,16 @@ export const DEFAULT_UV_ZONES: UvZones = {
   },
   sleeve_left: {
     x: 0.2,
-    y: 0.79,
+    y: 0.832,
     width: 0.1,
-    height: 0.1,
+    height: 0.082,
     label: 'Ärmel links',
   },
   sleeve_right: {
     x: 0.7,
-    y: 0.79,
+    y: 0.832,
     width: 0.1,
-    height: 0.1,
+    height: 0.082,
     label: 'Ärmel rechts',
   },
   neck_back: {

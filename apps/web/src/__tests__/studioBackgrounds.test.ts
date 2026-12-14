@@ -10,8 +10,10 @@ import {
 } from '../engine/studioBackgrounds';
 
 describe('studioBackgrounds', () => {
-  it('provides at least 6 selectable studio and football environments with real bundled photos and valid lighting', () => {
-    expect(STUDIO_BACKGROUNDS.length).toBeGreaterThanOrEqual(6);
+  it('provides at least 7 selectable studio and football environments including Bienenwaben and Weihnachten', () => {
+    expect(STUDIO_BACKGROUNDS.length).toBeGreaterThanOrEqual(7);
+    expect(getStudioBackgroundPreset('bee-gold').label).toBe('Bienenwaben');
+    expect(getStudioBackgroundPreset('christmas-studio').label).toBe('Weihnachten');
     const ids = new Set(STUDIO_BACKGROUNDS.map((b) => b.id));
     expect(ids.size).toBe(STUDIO_BACKGROUNDS.length);
 

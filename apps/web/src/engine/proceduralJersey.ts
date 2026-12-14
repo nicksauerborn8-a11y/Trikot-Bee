@@ -345,8 +345,7 @@ function buildSleeveGeometry(
       const p = sampleSleevePoint(side, cut, t, theta);
       positions.push(p.x, p.y, p.z);
 
-      const uBase = side === 'left' ? 0.02 : 0.52;
-      const uCoord = uBase + s * 0.46;
+      const uCoord = side === 'left' ? 0.48 - s * 0.46 : 0.52 + s * 0.46;
       const vCoord = 0.72 + t * 0.24;
       uvs.push(uCoord, vCoord);
     }
@@ -686,7 +685,7 @@ export function buildShoulderStripeRibbons(
 
     // Modern Adidas three-stripes stop mid-sleeve (~50% down short sleeve, upper arm on long-sleeve);
     // two-stripes continue to cuff border
-    const tEnd = trim === 'three-stripes' ? (cut === 'long-sleeve' ? 0.24 : 0.48) : 0.833;
+    const tEnd = trim === 'three-stripes' ? (cut === 'long-sleeve' ? 0.24 : 0.42) : 0.833;
 
     // Continuous ridge spline: collar edge -> clavicle/acromion -> deltoid cap -> sleeve ridge
     const ridgeControls: THREE.Vector3[] = [
