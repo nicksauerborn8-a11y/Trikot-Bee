@@ -14,7 +14,9 @@ export function App() {
     <div className="flex h-full min-h-screen flex-col bg-white text-ink">
       <TopNav activeTab={activeTab} onChangeTab={setActiveTab} />
 
-      {activeTab === 'studio' && <EditorPage />}
+      {activeTab === 'studio' && (
+        <EditorPage onOpenContests={() => setActiveTab('contests')} />
+      )}
       {activeTab === 'gallery' && (
         <GalleryPage onOpenInEditor={() => setActiveTab('studio')} />
       )}

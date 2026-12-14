@@ -139,6 +139,11 @@ export const spotlightContestSchema = z.object({
 });
 export type SpotlightContestInput = z.infer<typeof spotlightContestSchema>;
 
+export const designTimerContestSchema = z.object({
+  durationSec: z.number().int().min(60).max(7200).nullable().default(900),
+});
+export type DesignTimerContestInput = z.infer<typeof designTimerContestSchema>;
+
 export const createTemplateSchema = z.object({
   name: z.string().trim().min(2).max(100),
   cut: jerseyCutSchema.default('set-in'),
@@ -199,6 +204,11 @@ export interface ContestSpotlightDTO {
   durationSec: number;
 }
 
+export interface ContestDesignTimerDTO {
+  endsAt: string;
+  durationSec: number;
+}
+
 export interface ContestDTO {
   id: string;
   createdBy: string;
@@ -213,6 +223,7 @@ export interface ContestDTO {
   phase: 'UPCOMING' | 'SUBMISSION' | 'VOTING' | 'CLOSED';
   submissionCount: number;
   spotlight: ContestSpotlightDTO | null;
+  designTimer: ContestDesignTimerDTO | null;
 }
 
 export interface ContestSubmissionDTO {

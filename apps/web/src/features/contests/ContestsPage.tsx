@@ -31,6 +31,7 @@ import {
   useCreateContestMutation,
   useDeleteContestMutation,
   useMyDesigns,
+  useSetContestDesignTimerMutation,
   useSetContestSpotlightMutation,
   useStartContestMutation,
   useSubmitToContestMutation,
@@ -40,6 +41,7 @@ import {
 import { useAuthStore } from '../../stores/authStore';
 import { useEditorStore } from '../../stores/editorStore';
 import {
+  CreationCountdownBanner,
   FestiveSnowOverlay,
   KahootChristmasPodium,
   KahootSpotlightStage,
@@ -257,6 +259,7 @@ function ContestDetailView({
   const [voteBursts, setVoteBursts] = useState<Record<string, number>>({});
   const [podiumReplayKey, setPodiumReplayKey] = useState(1);
   const [spotlightDuration, setSpotlightDuration] = useState(30);
+  const [designTimerMinutes, setDesignTimerMinutes] = useState(15);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const submittingRef = useRef(false);
 
@@ -268,6 +271,7 @@ function ContestDetailView({
   const startMutation = useStartContestMutation();
   const autoImportMutation = useAutoImportContestMutation(contestId);
   const spotlightMutation = useSetContestSpotlightMutation(contestId);
+  const designTimerMutation = useSetContestDesignTimerMutation(contestId);
 
   useEffect(() => {
     if (detail.data?.serverNow) {
@@ -377,6 +381,22 @@ function ContestDetailView({
     }
   };
 
+  const handleSetDesignTimer = async (durationSec: number | null) => {
+    try {
+      await designTimerMutation.mutateAsync({ durationSec });
+      if (durationSec === null) {
+        setFeedback('Erstellungs-Countdown gestoppt.');
+      } else {
+        const mins = Math.round(durationSec / 60);
+        setFeedback(
+          `Erstellungs-Countdown (${mins} Min) für alle gestartet — live im 3D-Studio sichtbar!`
+        );
+      }
+    } catch (err) {
+      setFeedback((err as Error).message);
+    }
+  };
+
   const spotlightIdx = contest.spotlight
     ? submissions.findIndex((s) => s.id === contest.spotlight?.submissionId)
     : -1;
@@ -451,6 +471,31 @@ function ContestDetailView({
               {autoImportMutation.isPending ? 'Fügt hinzu…' : 'Alle Trikots hinzufügen'}
             </button>
           )}
+          {canEdit && !contest.designTimer && (
+            <div className="inline-flex items-center overflow-hidden rounded-md border border-emerald-600/40 bg-emerald-50">
+              <select
+                aria-label="Erstellungs-Countdown Dauer"
+                value={designTimerMinutes}
+                onChange={(e) => setDesignTimerMinutes(Number(e.target.value))}
+                className="border-r border-emerald-600/25 bg-transparent px-2 py-2 font-mono text-[11px] font-semibold text-emerald-950 outline-none"
+              >
+                {[5, 10, 15, 20, 30].map((m) => (
+                  <option key={m} value={m}>
+                    {m}m
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={designTimerMutation.isPending}
+                onClick={() => void handleSetDesignTimer(designTimerMinutes * 60)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-950 transition-colors hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <Timer className="h-3.5 w-3.5" />
+                Erstellungs-Countdown ({designTimerMinutes} Min)
+              </button>
+            </div>
+          )}
           {canEdit && (
             <button
               type="button"
@@ -522,6 +567,19 @@ function ContestDetailView({
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
+      )}
+
+      {contest.designTimer && (
+        <CreationCountdownBanner
+          contestTitle={contest.title}
+          endsAt={contest.designTimer.endsAt}
+          durationSec={contest.designTimer.durationSec}
+          clockOffsetMs={clockOffsetMs}
+          canManage={canEdit}
+          isUpdating={designTimerMutation.isPending}
+          onRestart={(sec) => void handleSetDesignTimer(sec)}
+          onStop={() => void handleSetDesignTimer(null)}
+        />
       )}
 
       {contest.spotlight && activeSpotlightSub && (
@@ -827,11 +885,16 @@ function ContestFormModal({
     setFormError(null);
   }, [contest]);
 
-  const applyPreset = (preset: '7d7d' | 'voteNow' | 'test24h') => {
+  const applyPreset = (preset: 'live15m' | '7d7d' | 'voteNow' | 'test24h') => {
     const now = Date.now();
-    const hour = 60 * 60 * 1000;
+    const min = 60 * 1000;
+    const hour = 60 * min;
     const day = 24 * hour;
-    if (preset === '7d7d') {
+    if (preset === 'live15m') {
+      setSubStart(toDatetimeLocalValue(now));
+      setVoteStart(toDatetimeLocalValue(now + 15 * min));
+      setVoteEnd(toDatetimeLocalValue(now + 45 * min));
+    } else if (preset === '7d7d') {
       setSubStart(toDatetimeLocalValue(now));
       setVoteStart(toDatetimeLocalValue(now + 7 * day));
       setVoteEnd(toDatetimeLocalValue(now + 14 * day));
@@ -953,6 +1016,13 @@ function ContestFormModal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-zinc-600">Zeitplan</span>
               <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => applyPreset('live15m')}
+                  className="rounded border border-emerald-500/40 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                >
+                  Live 15 Min
+                </button>
                 <button
                   type="button"
                   onClick={() => applyPreset('7d7d')}
@@ -1219,6 +1289,12 @@ export function ContestsPage() {
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <PhaseBadge phase={contest.phase} />
+                      {contest.designTimer && Date.parse(contest.designTimer.endsAt) > Date.now() && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
+                          <Timer className="h-2.5 w-2.5" />
+                          Erstellung läuft
+                        </span>
+                      )}
                       <span className="font-mono text-[10px] text-zinc-400">
                         {contest.submissionCount} Einreichungen
                       </span>

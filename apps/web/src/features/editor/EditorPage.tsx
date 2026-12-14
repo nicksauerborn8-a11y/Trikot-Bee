@@ -21,6 +21,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -43,6 +44,7 @@ import {
 } from '@trikot-bee/shared';
 import { ApiError } from '../../api/client';
 import {
+  useActiveDesignTimers,
   useCreateDesignMutation,
   useDeleteAssetMutation,
   useTemplates,
@@ -50,6 +52,10 @@ import {
   useUploadLogoMutation,
   useUserAssets,
 } from '../../api/hooks';
+import {
+  CreationCountdownBanner,
+  pickActiveDesignTimerContest,
+} from '../contests/ContestFestiveEffects';
 import { prepareImageForUpload, processAssetImage } from '../../engine/backgroundRemoval';
 import {
   STUDIO_BACKGROUNDS,
@@ -226,7 +232,11 @@ function isSupportedImageFile(file: File): boolean {
   return /\.(png|jpe?g|webp|svg)$/i.test(file.name);
 }
 
-export function EditorPage() {
+export function EditorPage({
+  onOpenContests,
+}: {
+  onOpenContests?: () => void;
+} = {}) {
   const viewportRef = useRef<ThreeJerseyViewportHandle | null>(null);
   const dragDepthRef = useRef(0);
   const statusTimerRef = useRef<number | null>(null);
@@ -289,6 +299,22 @@ export function EditorPage() {
   const deleteAsset = useDeleteAssetMutation();
   const createDesign = useCreateDesignMutation();
   const updateDesign = useUpdateDesignMutation();
+  const { data: timerFeed } = useActiveDesignTimers();
+
+  const clockOffsetMs = useMemo(() => {
+    if (!timerFeed?.serverNow) return 0;
+    const serverMs = Date.parse(timerFeed.serverNow);
+    return Number.isFinite(serverMs) ? serverMs - Date.now() : 0;
+  }, [timerFeed?.serverNow]);
+
+  const activeTimerContest = useMemo(
+    () =>
+      pickActiveDesignTimerContest(
+        timerFeed?.contests ?? [],
+        Date.now() + clockOffsetMs
+      ),
+    [timerFeed?.contests, clockOffsetMs]
+  );
 
   const mannequinMode: MannequinStyle = config.mannequinStyle ?? 'none';
   const studioBackground: StudioBackgroundId = config.studioBackground ?? 'studio-light';
@@ -903,7 +929,7 @@ export function EditorPage() {
           </div>
         )}
 
-        {/* Floating top-left: Title + Undo/Redo */}
+        {/* Floating top-left: Title + Center Creation Countdown + Right Undo/Redo */}
         <div className="pointer-events-none absolute left-2.5 right-2.5 top-2.5 flex flex-wrap items-center justify-between gap-2 sm:left-4 sm:right-4 sm:top-4">
           <div className="pointer-events-auto flex min-w-0 max-w-[calc(100%-128px)] items-center gap-2 rounded-md border border-hairline bg-white/90 px-2.5 py-1.5 backdrop-blur-sm sm:max-w-none sm:px-3">
             <input
@@ -922,6 +948,22 @@ export function EditorPage() {
               />
             )}
           </div>
+
+          {activeTimerContest?.designTimer && (
+            <div className="order-last flex w-full justify-center xl:order-none xl:w-auto">
+              <CreationCountdownBanner
+                compact
+                contestTitle={activeTimerContest.title}
+                endsAt={activeTimerContest.designTimer.endsAt}
+                durationSec={activeTimerContest.designTimer.durationSec}
+                clockOffsetMs={clockOffsetMs}
+                canQuickSave={isDirty && Boolean(user)}
+                saving={isSaving}
+                onQuickSave={() => void handleSave()}
+                onOpenContest={onOpenContests}
+              />
+            </div>
+          )}
 
           <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-hairline bg-white/90 p-1 backdrop-blur-sm">
             <button

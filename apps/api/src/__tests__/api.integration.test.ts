@@ -1483,4 +1483,135 @@ describe('API Integration (Hono + D1 + R2)', () => {
       ((await clearedDetail.json()) as { contest: { spotlight: unknown } }).contest.spotlight
     ).toBeNull();
   });
+
+  it('starts (default 15m = 900s), broadcasts via contests list/detail, updates, and clears creation design timer', async () => {
+    const { env } = createTestEnv({ seed: true });
+    const app = createApp();
+
+    const adminLogin = await app.request(
+      '/api/v1/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'admin@trikot-bee.local',
+          password: 'Admin1234!',
+        }),
+      },
+      env
+    );
+    const adminCookies = extractCookies(adminLogin);
+
+    const userReg = await app.request(
+      '/api/v1/auth/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'designer1',
+          email: 'designer1@example.com',
+          password: 'Password123!',
+        }),
+      },
+      env
+    );
+    const userCookies = extractCookies(userReg);
+
+    const now = Date.now();
+    const day = 86_400_000;
+    const contestRes = await app.request(
+      '/api/v1/contests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({
+          title: '15 Min Live Design Sprint',
+          description: 'Design your jersey in 15 minutes!',
+          submissionStart: new Date(now - 60_000).toISOString(),
+          votingStart: new Date(now + day).toISOString(),
+          votingEnd: new Date(now + 2 * day).toISOString(),
+          maxVotesPerUser: 3,
+          allowSelfVote: false,
+        }),
+      },
+      env
+    );
+    expect(contestRes.status).toBe(201);
+    const { contest } = (await contestRes.json()) as { contest: { id: string } };
+
+    // Normal USER forbidden -> 403
+    const forbidden = await app.request(
+      `/api/v1/contests/${contest.id}/design-timer`,
+      { method: 'POST', headers: { Cookie: cookieHeader(userCookies) } },
+      env
+    );
+    expect(forbidden.status).toBe(403);
+
+    // ADMIN starts creation countdown with empty body -> defaults to 900s (15 min)
+    const startDefault = await app.request(
+      `/api/v1/contests/${contest.id}/design-timer`,
+      { method: 'POST', headers: { Cookie: cookieHeader(adminCookies) } },
+      env
+    );
+    expect(startDefault.status).toBe(200);
+    const startedJson = (await startDefault.json()) as {
+      serverNow: string;
+      contest: { designTimer: { endsAt: string; durationSec: number } | null };
+    };
+    expect(startedJson.contest.designTimer).not.toBeNull();
+    expect(startedJson.contest.designTimer?.durationSec).toBe(900);
+    const deltaMs =
+      Date.parse(startedJson.contest.designTimer!.endsAt) - Date.parse(startedJson.serverNow);
+    expect(deltaMs).toBe(900_000);
+
+    // Public list returns serverNow + active designTimer
+    const listRes = await app.request('/api/v1/contests', {}, env);
+    expect(listRes.status).toBe(200);
+    const listJson = (await listRes.json()) as {
+      serverNow: string;
+      contests: Array<{ id: string; designTimer: { endsAt: string; durationSec: number } | null }>;
+    };
+    expect(typeof listJson.serverNow).toBe('string');
+    const found = listJson.contests.find((c) => c.id === contest.id);
+    expect(found?.designTimer?.durationSec).toBe(900);
+
+    // Public detail also returns designTimer
+    const detailRes = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
+    const detailJson = (await detailRes.json()) as {
+      contest: { designTimer: { endsAt: string; durationSec: number } | null };
+    };
+    expect(detailJson.contest.designTimer?.durationSec).toBe(900);
+
+    // ADMIN updates to 10 minutes (600s)
+    const updateRes = await app.request(
+      `/api/v1/contests/${contest.id}/design-timer`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ durationSec: 600 }),
+      },
+      env
+    );
+    expect(updateRes.status).toBe(200);
+    const updatedJson = (await updateRes.json()) as {
+      contest: { designTimer: { durationSec: number } | null };
+    };
+    expect(updatedJson.contest.designTimer?.durationSec).toBe(600);
+
+    // ADMIN clears designTimer -> null
+    const stopRes = await app.request(
+      `/api/v1/contests/${contest.id}/design-timer`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ durationSec: null }),
+      },
+      env
+    );
+    expect(stopRes.status).toBe(200);
+    const stoppedJson = (await stopRes.json()) as {
+      contest: { designTimer: unknown };
+    };
+    expect(stoppedJson.contest.designTimer).toBeNull();
+  });
 });

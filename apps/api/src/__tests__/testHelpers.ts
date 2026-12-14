@@ -240,6 +240,11 @@ export function createTestEnv(options: { seed?: boolean } = {}): {
     'utf-8'
   );
   sqlite.exec(spotlightSql);
+  const designTimerSql = fs.readFileSync(
+    path.join(MIGRATIONS_DIR, '0004_contest_design_timer.sql'),
+    'utf-8'
+  );
+  sqlite.exec(designTimerSql);
 
   if (options.seed) {
     const seedSql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0002_seed.sql'), 'utf-8');

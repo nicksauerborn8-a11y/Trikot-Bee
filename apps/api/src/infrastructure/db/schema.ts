@@ -92,6 +92,8 @@ export const contests = sqliteTable('contests', {
   spotlightSubmissionId: text('spotlight_submission_id'),
   spotlightEndsAt: text('spotlight_ends_at'),
   spotlightDurationSec: integer('spotlight_duration_sec'),
+  designEndsAt: text('design_ends_at'),
+  designDurationSec: integer('design_duration_sec'),
 });
 
 export const contestSubmissions = sqliteTable(

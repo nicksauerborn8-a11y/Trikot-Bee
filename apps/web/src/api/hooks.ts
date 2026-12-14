@@ -7,6 +7,7 @@ import type {
   CreateContestInput,
   CreateDesignInput,
   DesignDTO,
+  DesignTimerContestInput,
   LeaderboardEntryDTO,
   LoginInput,
   RegisterInput,
@@ -224,6 +225,16 @@ export function useContests() {
   });
 }
 
+export function useActiveDesignTimers() {
+  return useQuery({
+    queryKey: ['contests', 'designTimers'] as const,
+    refetchInterval: 5000,
+    staleTime: 4000,
+    queryFn: () =>
+      apiFetch<{ contests: ContestDTO[]; serverNow: string }>('/api/v1/contests'),
+  });
+}
+
 export function useContestDetail(contestId: string | null) {
   return useQuery({
     queryKey: queryKeys.contestDetail(contestId ?? ''),
@@ -379,6 +390,25 @@ export function useSetContestSpotlightMutation(contestId: string) {
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
+    },
+  });
+}
+
+export function useSetContestDesignTimerMutation(contestId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DesignTimerContestInput) =>
+      apiFetch<{ contest: ContestDTO; serverNow: string }>(
+        `/api/v1/contests/${contestId}/design-timer`,
+        {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: ['contests', 'designTimers'] });
       void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
     },
   });

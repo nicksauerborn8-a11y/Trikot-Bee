@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { ContestSubmissionDTO, LeaderboardEntryDTO } from '@trikot-bee/shared';
-import { Check, RotateCcw, SkipForward, Sparkles, Square, ThumbsUp, Timer, X } from 'lucide-react';
+import type { ContestDTO, ContestSubmissionDTO, LeaderboardEntryDTO } from '@trikot-bee/shared';
+import { Check, RotateCcw, Save, SkipForward, Sparkles, Square, ThumbsUp, Timer, X } from 'lucide-react';
 
 const SNOWFLAKES = [
   { left: '4%', size: 13, dur: '11s', delay: '-2s', sym: '❄' },
@@ -550,6 +550,250 @@ export function KahootSpotlightStage({
           )}
         </div>
       </div>
+    </section>
+  );
+}
+
+const DESIGN_TIMER_MINUTES = [5, 10, 15, 20, 30] as const;
+
+export function formatCountdownMMSS(remainingSec: number): string {
+  const clamped = Math.max(0, Math.floor(remainingSec));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function pickActiveDesignTimerContest(
+  contests: ContestDTO[],
+  nowMs: number
+): ContestDTO | null {
+  const graceMs = 5 * 60 * 1000;
+  const eligible = contests
+    .filter((c) => {
+      if (!c.designTimer) return false;
+      const endMs = Date.parse(c.designTimer.endsAt);
+      return Number.isFinite(endMs) && endMs > nowMs - graceMs;
+    })
+    .sort((a, b) => {
+      const aEnd = Date.parse(a.designTimer!.endsAt);
+      const bEnd = Date.parse(b.designTimer!.endsAt);
+      const aRunning = aEnd > nowMs;
+      const bRunning = bEnd > nowMs;
+      if (aRunning !== bRunning) return aRunning ? -1 : 1;
+      return aEnd - bEnd;
+    });
+  return eligible[0] ?? null;
+}
+
+export function CreationCountdownBanner({
+  contestTitle,
+  endsAt,
+  durationSec,
+  clockOffsetMs,
+  compact = false,
+  canManage = false,
+  isUpdating = false,
+  onRestart,
+  onStop,
+  onQuickSave,
+  canQuickSave = false,
+  saving = false,
+  onOpenContest,
+}: {
+  contestTitle: string;
+  endsAt: string;
+  durationSec: number;
+  clockOffsetMs: number;
+  compact?: boolean;
+  canManage?: boolean;
+  isUpdating?: boolean;
+  onRestart?: (durationSec: number) => void;
+  onStop?: () => void;
+  onQuickSave?: () => void;
+  canQuickSave?: boolean;
+  saving?: boolean;
+  onOpenContest?: () => void;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now() + clockOffsetMs);
+  const [selectedMinutes, setSelectedMinutes] = useState(() =>
+    Math.max(1, Math.round(durationSec / 60))
+  );
+
+  useEffect(() => {
+    setSelectedMinutes(Math.max(1, Math.round(durationSec / 60)));
+  }, [durationSec]);
+
+  useEffect(() => {
+    setNowMs(Date.now() + clockOffsetMs);
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now() + clockOffsetMs);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [clockOffsetMs, endsAt]);
+
+  const endMs = Date.parse(endsAt);
+  const totalMs = Math.max(1000, durationSec * 1000);
+  const remainingMs = Number.isFinite(endMs) ? Math.max(0, endMs - nowMs) : 0;
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const progress = Math.max(0, Math.min(1, remainingMs / totalMs));
+  const isFinished = remainingMs <= 0;
+  const isCritical = !isFinished && remainingSec < 30;
+  const isWarn = !isFinished && !isCritical && remainingSec < 120;
+
+  const barColor = isFinished
+    ? '#FBBF24'
+    : isCritical
+      ? '#EF4444'
+      : isWarn
+        ? '#F59E0B'
+        : '#10B981';
+
+  const borderTone = isFinished || isCritical
+    ? 'border-red-500/60 bg-gradient-to-r from-red-950 via-[#2a0e12] to-amber-950'
+    : isWarn
+      ? 'border-amber-400/60 bg-gradient-to-r from-amber-950 via-[#291b06] to-zinc-900'
+      : 'border-emerald-500/45 bg-gradient-to-r from-emerald-950 via-[#0d261d] to-zinc-900';
+
+  if (compact) {
+    return (
+      <div
+        aria-live="polite"
+        className={`pointer-events-auto flex max-w-full flex-col gap-1 rounded-lg border px-2.5 py-1.5 text-white shadow-md backdrop-blur-sm ${borderTone}`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-200">
+            <Timer className={`h-3.5 w-3.5 ${isCritical ? 'animate-pulse text-red-300' : 'text-amber-300'}`} />
+            <span className="max-w-[130px] truncate text-white/90 sm:max-w-[180px]">
+              {contestTitle}
+            </span>
+          </span>
+
+          <span
+            className={`font-mono text-sm font-extrabold tabular-nums leading-none ${
+              isCritical ? 'animate-pulse text-red-300' : isFinished ? 'text-amber-300' : 'text-white'
+            }`}
+          >
+            {formatCountdownMMSS(remainingSec)}
+          </span>
+
+          {isFinished && (
+            <span className="text-[10px] font-bold text-amber-200">
+              ⏰ Zeit abgelaufen! Jetzt speichern &amp; einreichen!
+            </span>
+          )}
+
+          {canQuickSave && onQuickSave && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onQuickSave}
+              className="inline-flex items-center gap-1 rounded bg-amber-400 px-2 py-0.5 text-[10px] font-bold text-zinc-950 hover:bg-amber-300 disabled:opacity-50"
+            >
+              <Save className="h-3 w-3" />
+              {saving ? 'Speichert…' : 'Speichern'}
+            </button>
+          )}
+
+          {onOpenContest && (
+            <button
+              type="button"
+              onClick={onOpenContest}
+              className="rounded border border-white/25 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-white/20"
+            >
+              Zum Wettbewerb
+            </button>
+          )}
+        </div>
+
+        <div className="h-1 w-full overflow-hidden rounded-full bg-white/15">
+          <div
+            className="h-full rounded-full transition-all duration-200"
+            style={{ width: `${progress * 100}%`, backgroundColor: barColor }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <section
+      aria-live="polite"
+      className={`mb-6 overflow-hidden rounded-xl border-2 p-4 text-white shadow-lg ${borderTone}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+              <Timer className="h-3 w-3" />
+              Erstellungs-Countdown · für alle sichtbar
+            </span>
+          </div>
+          <p className="text-xs font-medium text-emerald-100/90">
+            {isFinished
+              ? '⏰ Zeit abgelaufen! Jetzt speichern & einreichen!'
+              : `Gestaltet jetzt euer Trikot für „${contestTitle}“ — im 3D-Studio live sichtbar.`}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span
+            className={`font-mono text-2xl font-extrabold tabular-nums tracking-tight sm:text-3xl ${
+              isCritical ? 'animate-pulse text-red-300' : isFinished ? 'text-amber-300' : 'text-white'
+            }`}
+          >
+            {formatCountdownMMSS(remainingSec)}
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/15">
+        <div
+          className="h-full rounded-full transition-all duration-200"
+          style={{ width: `${progress * 100}%`, backgroundColor: barColor }}
+        />
+      </div>
+
+      {canManage && onRestart && onStop && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-3">
+          <div className="flex flex-wrap items-center gap-1">
+            {DESIGN_TIMER_MINUTES.map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                onClick={() => setSelectedMinutes(mins)}
+                className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                  selectedMinutes === mins
+                    ? 'bg-amber-400 text-zinc-950'
+                    : 'bg-white/10 text-white/80 hover:bg-white/20'
+                }`}
+              >
+                {mins} Min
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isUpdating}
+              onClick={() => onRestart(selectedMinutes * 60)}
+              className="inline-flex items-center gap-1 rounded bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25 disabled:opacity-40"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Neu starten
+            </button>
+            <button
+              type="button"
+              disabled={isUpdating}
+              onClick={onStop}
+              className="inline-flex items-center gap-1 rounded bg-red-600/85 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-600 disabled:opacity-40"
+            >
+              <Square className="h-2.5 w-2.5" />
+              Stopp
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

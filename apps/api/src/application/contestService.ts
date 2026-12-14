@@ -6,6 +6,7 @@ import {
   type ContestDTO,
   type ContestSubmissionDTO,
   type CreateContestInput,
+  type DesignTimerContestInput,
   type LeaderboardEntryDTO,
   type SpotlightContestInput,
   type StartContestInput,
@@ -77,6 +78,13 @@ function toContestDTO(
             submissionId: row.spotlightSubmissionId,
             endsAt: row.spotlightEndsAt,
             durationSec: row.spotlightDurationSec,
+          }
+        : null,
+    designTimer:
+      row.designEndsAt && row.designDurationSec
+        ? {
+            endsAt: row.designEndsAt,
+            durationSec: row.designDurationSec,
           }
         : null,
   };
@@ -855,6 +863,51 @@ export async function setContestSpotlight(
       spotlightSubmissionId,
       spotlightEndsAt,
       spotlightDurationSec,
+    })
+    .where(eq(contests.id, contestId))
+    .returning();
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(${contestSubmissions.id})` })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId));
+
+  return {
+    contest: toContestDTO(updated!, Number(countRow?.count ?? 0), now),
+    serverNow: now.toISOString(),
+  };
+}
+
+/**
+ * Sets or clears the synchronized live contest creation countdown (default 15 minutes = 900s).
+ */
+export async function setContestDesignTimer(
+  db: AppDb,
+  contestId: string,
+  input: DesignTimerContestInput,
+  now: Date = new Date()
+): Promise<{ contest: ContestDTO; serverNow: string }> {
+  const [existing] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!existing) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  const designDurationSec = input.durationSec;
+  const designEndsAt =
+    designDurationSec !== null
+      ? new Date(now.getTime() + designDurationSec * 1000).toISOString()
+      : null;
+
+  const [updated] = await db
+    .update(contests)
+    .set({
+      designEndsAt,
+      designDurationSec,
     })
     .where(eq(contests.id, contestId))
     .returning();

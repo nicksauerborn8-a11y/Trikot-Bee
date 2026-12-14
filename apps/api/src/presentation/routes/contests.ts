@@ -4,6 +4,7 @@ import {
   autoImportContestSchema,
   castVoteSchema,
   createContestSchema,
+  designTimerContestSchema,
   spotlightContestSchema,
   startContestSchema,
   submitToContestSchema,
@@ -17,6 +18,7 @@ import {
   getContestDetail,
   getContestLeaderboard,
   listContests,
+  setContestDesignTimer,
   setContestSpotlight,
   startContest,
   submitDesignToContest,
@@ -32,7 +34,7 @@ export const contestRoutes = new Hono<AppEnv>();
 
 contestRoutes.get('/api/v1/contests', async (c) => {
   const list = await listContests(c.get('db'));
-  return c.json({ contests: list }, 200);
+  return c.json({ contests: list, serverNow: new Date().toISOString() }, 200);
 });
 
 contestRoutes.get('/api/v1/contests/:id', optionalAuth, async (c) => {
@@ -150,6 +152,26 @@ contestRoutes.post(
     const { id } = contestIdParams.parse({ id: c.req.param('id') });
     const input = spotlightContestSchema.parse(await c.req.json());
     const result = await setContestSpotlight(c.get('db'), id, input);
+    return c.json(result, 200);
+  }
+);
+
+contestRoutes.post(
+  '/api/v1/contests/:id/design-timer',
+  requireRole('MODERATOR', 'ADMIN'),
+  async (c) => {
+    const { id } = contestIdParams.parse({ id: c.req.param('id') });
+    const rawBody = await c.req.text();
+    let parsedBody: unknown = {};
+    if (rawBody.trim()) {
+      try {
+        parsedBody = JSON.parse(rawBody);
+      } catch {
+        throw new DomainError('BAD_REQUEST', 400, 'Ungültiges JSON.');
+      }
+    }
+    const input = designTimerContestSchema.parse(parsedBody);
+    const result = await setContestDesignTimer(c.get('db'), id, input);
     return c.json(result, 200);
   }
 );
