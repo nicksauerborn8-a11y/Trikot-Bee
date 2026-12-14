@@ -128,6 +128,17 @@ export const castVoteSchema = z.object({
 });
 export type CastVoteInput = z.infer<typeof castVoteSchema>;
 
+export const autoImportContestSchema = z.object({
+  scope: z.enum(['all', 'public']).default('all'),
+});
+export type AutoImportContestInput = z.infer<typeof autoImportContestSchema>;
+
+export const spotlightContestSchema = z.object({
+  submissionId: z.string().uuid().nullable(),
+  durationSec: z.number().int().min(5).max(300).default(30),
+});
+export type SpotlightContestInput = z.infer<typeof spotlightContestSchema>;
+
 export const createTemplateSchema = z.object({
   name: z.string().trim().min(2).max(100),
   cut: jerseyCutSchema.default('set-in'),
@@ -182,6 +193,12 @@ export interface DesignDTO {
   createdAt: string;
 }
 
+export interface ContestSpotlightDTO {
+  submissionId: string;
+  endsAt: string;
+  durationSec: number;
+}
+
 export interface ContestDTO {
   id: string;
   createdBy: string;
@@ -195,6 +212,7 @@ export interface ContestDTO {
   allowSelfVote: boolean;
   phase: 'UPCOMING' | 'SUBMISSION' | 'VOTING' | 'CLOSED';
   submissionCount: number;
+  spotlight: ContestSpotlightDTO | null;
 }
 
 export interface ContestSubmissionDTO {

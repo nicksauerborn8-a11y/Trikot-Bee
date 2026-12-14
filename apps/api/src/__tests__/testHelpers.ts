@@ -235,6 +235,11 @@ export function createTestEnv(options: { seed?: boolean } = {}): {
 
   const initialSql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0001_initial.sql'), 'utf-8');
   sqlite.exec(initialSql);
+  const spotlightSql = fs.readFileSync(
+    path.join(MIGRATIONS_DIR, '0003_contest_spotlight.sql'),
+    'utf-8'
+  );
+  sqlite.exec(spotlightSql);
 
   if (options.seed) {
     const seedSql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0002_seed.sql'), 'utf-8');

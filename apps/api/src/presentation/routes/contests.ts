@@ -1,19 +1,23 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
+  autoImportContestSchema,
   castVoteSchema,
   createContestSchema,
+  spotlightContestSchema,
   startContestSchema,
   submitToContestSchema,
   updateContestSchema,
 } from '@trikot-bee/shared';
 import {
+  autoImportDesignsToContest,
   castContestVote,
   createContest,
   deleteContest,
   getContestDetail,
   getContestLeaderboard,
   listContests,
+  setContestSpotlight,
   startContest,
   submitDesignToContest,
   updateContest,
@@ -113,3 +117,39 @@ contestRoutes.get('/api/v1/contests/:id/leaderboard', async (c) => {
   );
   return c.json(leaderboard, 200);
 });
+
+contestRoutes.post(
+  '/api/v1/contests/:id/auto-import',
+  requireRole('MODERATOR', 'ADMIN'),
+  async (c) => {
+    const { id } = contestIdParams.parse({ id: c.req.param('id') });
+    const rawBody = await c.req.text();
+    let parsedBody: unknown = {};
+    if (rawBody.trim()) {
+      try {
+        parsedBody = JSON.parse(rawBody);
+      } catch {
+        throw new DomainError('BAD_REQUEST', 400, 'Ungültiger JSON-Body.');
+      }
+    }
+    const input = autoImportContestSchema.parse(parsedBody);
+    const result = await autoImportDesignsToContest(
+      c.get('db'),
+      c.env.MEDIA_BUCKET,
+      id,
+      input
+    );
+    return c.json(result, 200);
+  }
+);
+
+contestRoutes.post(
+  '/api/v1/contests/:id/spotlight',
+  requireRole('MODERATOR', 'ADMIN'),
+  async (c) => {
+    const { id } = contestIdParams.parse({ id: c.req.param('id') });
+    const input = spotlightContestSchema.parse(await c.req.json());
+    const result = await setContestSpotlight(c.get('db'), id, input);
+    return c.json(result, 200);
+  }
+);

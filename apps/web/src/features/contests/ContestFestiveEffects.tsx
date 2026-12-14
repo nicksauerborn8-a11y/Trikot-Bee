@@ -1,6 +1,6 @@
-import type { CSSProperties } from 'react';
-import type { LeaderboardEntryDTO } from '@trikot-bee/shared';
-import { RotateCcw, Sparkles, X } from 'lucide-react';
+import { useEffect, useState, type CSSProperties } from 'react';
+import type { ContestSubmissionDTO, LeaderboardEntryDTO } from '@trikot-bee/shared';
+import { Check, RotateCcw, SkipForward, Sparkles, Square, ThumbsUp, Timer, X } from 'lucide-react';
 
 const SNOWFLAKES = [
   { left: '4%', size: 13, dur: '11s', delay: '-2s', sym: '❄' },
@@ -285,6 +285,270 @@ export function KahootChristmasPodium({
             </div>
           </div>
         ))}
+      </div>
+    </section>
+  );
+}
+
+const SPOTLIGHT_DURATIONS = [15, 30, 45, 60] as const;
+
+export function KahootSpotlightStage({
+  submission,
+  submissionIndex,
+  totalSubmissions,
+  endsAt,
+  durationSec,
+  clockOffsetMs,
+  canVote,
+  isSelf,
+  allowSelfVote,
+  votesRemaining,
+  isVotingPending,
+  canControl,
+  isControlPending,
+  selectedDuration,
+  onChangeDuration,
+  onVote,
+  onRestart,
+  onNext,
+  onStop,
+}: {
+  submission: ContestSubmissionDTO;
+  submissionIndex: number;
+  totalSubmissions: number;
+  endsAt: string;
+  durationSec: number;
+  clockOffsetMs: number;
+  canVote: boolean;
+  isSelf: boolean;
+  allowSelfVote: boolean;
+  votesRemaining: number;
+  isVotingPending: boolean;
+  canControl: boolean;
+  isControlPending: boolean;
+  selectedDuration: number;
+  onChangeDuration: (sec: number) => void;
+  onVote: () => void;
+  onRestart: () => void;
+  onNext: () => void;
+  onStop: () => void;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now() + clockOffsetMs);
+
+  useEffect(() => {
+    setNowMs(Date.now() + clockOffsetMs);
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now() + clockOffsetMs);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [clockOffsetMs, endsAt]);
+
+  const endMs = Date.parse(endsAt);
+  const totalMs = Math.max(1000, durationSec * 1000);
+  const remainingMs = Number.isFinite(endMs) ? Math.max(0, endMs - nowMs) : 0;
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const progress = Math.max(0, Math.min(1, remainingMs / totalMs));
+  const isFinished = remainingMs <= 0;
+  const isUrgent = !isFinished && remainingSec <= 5;
+  const isWarn = !isFinished && !isUrgent && remainingSec <= 10;
+
+  const ringRadius = 32;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const strokeDashoffset = ringCircumference * (1 - progress);
+  const ringColor = isFinished ? '#FBBF24' : isUrgent ? '#EF4444' : isWarn ? '#F59E0B' : '#34D399';
+  const selfBlocked = isSelf && !allowSelfVote;
+
+  return (
+    <section
+      aria-live="polite"
+      className="animate-kahoot-pop mb-6 overflow-hidden rounded-xl border-2 border-amber-400/50 bg-gradient-to-br from-emerald-950 via-[#0d261d] to-red-950 p-4 text-white shadow-xl sm:p-5"
+    >
+      {/* Top Status Bar & Synchronized Countdown Ring */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600/90 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+              <span className="h-1.5 w-1.5 animate-ping rounded-full bg-white" />
+              Live Countdown · Trikot {submissionIndex + 1} / {totalSubmissions}
+            </span>
+            <span className="font-mono text-[10px] text-amber-200/90">
+              für alle sichtbar
+            </span>
+          </div>
+          <h2 className="text-base font-bold tracking-tight text-white sm:text-lg">
+            🎄 {submission.title}
+          </h2>
+          <p className="font-mono text-xs text-emerald-200/80">@{submission.username}</p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="relative flex h-20 w-20 items-center justify-center">
+            <svg className="h-20 w-20 -rotate-90" viewBox="0 0 80 80">
+              <circle
+                cx="40"
+                cy="40"
+                r={ringRadius}
+                fill="none"
+                stroke="rgba(255,255,255,0.14)"
+                strokeWidth="7"
+              />
+              <circle
+                cx="40"
+                cy="40"
+                r={ringRadius}
+                fill="none"
+                stroke={ringColor}
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={strokeDashoffset}
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <span
+                className={`font-mono text-xl font-extrabold leading-none ${
+                  isUrgent ? 'animate-pulse text-red-300' : 'text-white'
+                }`}
+              >
+                {isFinished ? '0s' : `${remainingSec}s`}
+              </span>
+              <span className="mt-0.5 text-[9px] uppercase tracking-wider text-white/60">
+                {isFinished ? 'Fertig' : 'Restzeit'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Linear Kahoot Progress Bar */}
+      <div className="mb-4 h-2 w-full overflow-hidden rounded-full bg-white/10">
+        <div
+          className="h-full rounded-full transition-all duration-100"
+          style={{
+            width: `${progress * 100}%`,
+            backgroundColor: ringColor,
+          }}
+        />
+      </div>
+
+      {/* Front & Back Large Showcase + Direct Vote */}
+      <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 md:col-span-2">
+          <div className="flex flex-col items-center rounded-lg border border-white/15 bg-white/10 p-2.5 backdrop-blur-sm">
+            <img
+              src={submission.frozenPreviewFrontUrl}
+              alt={`${submission.title} Vorne`}
+              className="h-44 w-full object-contain sm:h-52"
+            />
+            <span className="mt-1 font-mono text-[10px] uppercase tracking-wider text-white/70">
+              Vorne
+            </span>
+          </div>
+          <div className="flex flex-col items-center rounded-lg border border-white/15 bg-white/10 p-2.5 backdrop-blur-sm">
+            <img
+              src={submission.frozenPreviewBackUrl}
+              alt={`${submission.title} Hinten`}
+              className="h-44 w-full object-contain sm:h-52"
+            />
+            <span className="mt-1 font-mono text-[10px] uppercase tracking-wider text-white/70">
+              Hinten
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between gap-3 rounded-lg border border-white/15 bg-black/25 p-4">
+          {isFinished ? (
+            <div className="rounded-lg border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-center text-xs font-bold text-amber-200">
+              ⏰ Zeit abgelaufen! ✨
+            </div>
+          ) : (
+            <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-center text-xs font-medium text-emerald-100">
+              Jetzt dieses Trikot bewerten &amp; abstimmen!
+            </div>
+          )}
+
+          {canVote ? (
+            submission.hasVoted ? (
+              <div className="flex items-center justify-center gap-2 rounded-lg bg-emerald-500/25 py-3 text-xs font-bold text-emerald-200 ring-1 ring-emerald-400/40">
+                <Check className="h-4 w-4" />
+                Stimme abgegeben ⭐
+              </div>
+            ) : selfBlocked ? (
+              <div className="rounded-lg border border-white/15 py-2.5 text-center text-xs text-white/60">
+                Deine eigene Einreichung
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={votesRemaining <= 0 || isVotingPending}
+                onClick={onVote}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-300 py-3 text-xs font-extrabold text-zinc-950 shadow-lg transition-transform hover:scale-[1.02] active:scale-95 disabled:opacity-40"
+              >
+                <ThumbsUp className="h-4 w-4" />
+                Jetzt abstimmen 🎄⭐
+              </button>
+            )
+          ) : (
+            <p className="text-center text-[11px] text-white/70">
+              Trikot wird gerade im Live-Spotlight präsentiert.
+            </p>
+          )}
+
+          {canControl && (
+            <div className="space-y-2 border-t border-white/15 pt-3">
+              <div className="flex items-center justify-between gap-1">
+                <span className="flex items-center gap-1 text-[10px] text-white/70">
+                  <Timer className="h-3 w-3" /> Dauer
+                </span>
+                <div className="flex gap-1">
+                  {SPOTLIGHT_DURATIONS.map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => onChangeDuration(sec)}
+                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                        selectedDuration === sec
+                          ? 'bg-amber-400 text-zinc-950'
+                          : 'bg-white/10 text-white/80 hover:bg-white/20'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  disabled={isControlPending}
+                  onClick={onRestart}
+                  className="inline-flex items-center justify-center gap-1 rounded bg-white/15 py-1.5 text-[10px] font-semibold text-white hover:bg-white/25 disabled:opacity-40"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Neu
+                </button>
+                <button
+                  type="button"
+                  disabled={isControlPending || totalSubmissions < 2}
+                  onClick={onNext}
+                  className="inline-flex items-center justify-center gap-1 rounded bg-emerald-600 py-1.5 text-[10px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                >
+                  <SkipForward className="h-3 w-3" />
+                  Weiter
+                </button>
+                <button
+                  type="button"
+                  disabled={isControlPending}
+                  onClick={onStop}
+                  className="inline-flex items-center justify-center gap-1 rounded bg-red-600/80 py-1.5 text-[10px] font-semibold text-white hover:bg-red-600 disabled:opacity-40"
+                >
+                  <Square className="h-2.5 w-2.5" />
+                  Stopp
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );

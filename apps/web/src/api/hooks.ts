@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  AutoImportContestInput,
   CastVoteInput,
   ContestDTO,
   ContestSubmissionDTO,
@@ -9,6 +10,7 @@ import type {
   LeaderboardEntryDTO,
   LoginInput,
   RegisterInput,
+  SpotlightContestInput,
   StartContestInput,
   SubmitToContestInput,
   TemplateDTO,
@@ -226,12 +228,14 @@ export function useContestDetail(contestId: string | null) {
   return useQuery({
     queryKey: queryKeys.contestDetail(contestId ?? ''),
     enabled: Boolean(contestId),
+    refetchInterval: 2000,
     queryFn: () =>
       apiFetch<{
         contest: ContestDTO;
         submissions: ContestSubmissionDTO[];
         myVotesUsed: number;
         mySubmissionId: string | null;
+        serverNow: string;
       }>(`/api/v1/contests/${contestId}`),
   });
 }
@@ -339,6 +343,43 @@ export function useCastVoteMutation(contestId: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
       void qc.invalidateQueries({ queryKey: queryKeys.leaderboard(contestId) });
+    },
+  });
+}
+
+export function useAutoImportContestMutation(contestId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AutoImportContestInput = { scope: 'all' }) =>
+      apiFetch<{ addedCount: number; skippedCount: number; totalSubmissions: number }>(
+        `/api/v1/contests/${contestId}/auto-import`,
+        {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.leaderboard(contestId) });
+    },
+  });
+}
+
+export function useSetContestSpotlightMutation(contestId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SpotlightContestInput) =>
+      apiFetch<{ contest: ContestDTO; serverNow: string }>(
+        `/api/v1/contests/${contestId}/spotlight`,
+        {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
     },
   });
 }

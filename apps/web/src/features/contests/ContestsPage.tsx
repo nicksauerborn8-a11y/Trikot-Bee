@@ -8,7 +8,9 @@ import {
   RotateCw,
   Send,
   Snowflake,
+  Sparkles,
   ThumbsUp,
+  Timer,
   Trash2,
   X,
 } from 'lucide-react';
@@ -21,6 +23,7 @@ import type {
 } from '@trikot-bee/shared';
 import { ApiError } from '../../api/client';
 import {
+  useAutoImportContestMutation,
   useCastVoteMutation,
   useContestDetail,
   useContestLeaderboard,
@@ -28,6 +31,7 @@ import {
   useCreateContestMutation,
   useDeleteContestMutation,
   useMyDesigns,
+  useSetContestSpotlightMutation,
   useStartContestMutation,
   useSubmitToContestMutation,
   useTemplates,
@@ -38,6 +42,7 @@ import { useEditorStore } from '../../stores/editorStore';
 import {
   FestiveSnowOverlay,
   KahootChristmasPodium,
+  KahootSpotlightStage,
   SubmissionCelebrationBanner,
   VoteBurstEffect,
 } from './ContestFestiveEffects';
@@ -86,6 +91,11 @@ function SubmissionCard({
   isVotingPending,
   voteBurstKey,
   onVote,
+  canControlSpotlight,
+  isSpotlightActive,
+  isSpotlightPending,
+  spotlightDuration,
+  onStartSpotlight,
 }: {
   submission: ContestSubmissionDTO;
   canVote: boolean;
@@ -95,6 +105,11 @@ function SubmissionCard({
   isVotingPending: boolean;
   voteBurstKey: number;
   onVote: () => void;
+  canControlSpotlight?: boolean;
+  isSpotlightActive?: boolean;
+  isSpotlightPending?: boolean;
+  spotlightDuration?: number;
+  onStartSpotlight?: () => void;
 }) {
   const [showBack, setShowBack] = useState(false);
   const selfBlocked = isSelf && !allowSelfVote;
@@ -102,13 +117,20 @@ function SubmissionCard({
   return (
     <article
       className={`relative flex flex-col overflow-hidden rounded-lg border bg-white transition-transform duration-200 ${
-        submission.hasVoted
-          ? 'border-emerald-500/60 ring-1 ring-emerald-500/20'
-          : 'border-hairline hover:-translate-y-0.5'
+        isSpotlightActive
+          ? 'border-amber-400 ring-2 ring-amber-400/50'
+          : submission.hasVoted
+            ? 'border-emerald-500/60 ring-1 ring-emerald-500/20'
+            : 'border-hairline hover:-translate-y-0.5'
       }`}
     >
       <VoteBurstEffect triggerKey={voteBurstKey} />
       <div className="relative flex aspect-[4/5] items-center justify-center bg-surface">
+        {isSpotlightActive && (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow">
+            Live Countdown
+          </span>
+        )}
         <img
           src={showBack ? submission.frozenPreviewBackUrl : submission.frozenPreviewFrontUrl}
           alt={submission.title}
@@ -124,13 +146,31 @@ function SubmissionCard({
         </button>
       </div>
 
-      <div className="space-y-3 border-t border-hairline p-3.5">
+      <div className="space-y-2.5 border-t border-hairline p-3.5">
         <div>
           <h3 className="truncate text-xs font-medium text-ink">{submission.title}</h3>
           <p className="font-mono text-[10px] text-zinc-400">
             @{submission.username} · {formatDate(submission.submittedAt)}
           </p>
         </div>
+
+        {canControlSpotlight && onStartSpotlight && (
+          <button
+            type="button"
+            disabled={isSpotlightPending}
+            onClick={onStartSpotlight}
+            className={`flex w-full items-center justify-center gap-1.5 rounded-md border py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+              isSpotlightActive
+                ? 'border-amber-500 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                : 'border-hairline bg-surface text-zinc-700 hover:border-ink hover:text-ink'
+            }`}
+          >
+            <Timer className="h-3 w-3" />
+            {isSpotlightActive
+              ? `Countdown neu (${spotlightDuration ?? 30}s)`
+              : `Countdown starten (${spotlightDuration ?? 30}s)`}
+          </button>
+        )}
 
         {canVote && (
           <div>
@@ -216,6 +256,8 @@ function ContestDetailView({
   const [celebrationTitle, setCelebrationTitle] = useState<string | null>(null);
   const [voteBursts, setVoteBursts] = useState<Record<string, number>>({});
   const [podiumReplayKey, setPodiumReplayKey] = useState(1);
+  const [spotlightDuration, setSpotlightDuration] = useState(30);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const submittingRef = useRef(false);
 
   const detail = useContestDetail(contestId);
@@ -224,6 +266,17 @@ function ContestDetailView({
   const submitMutation = useSubmitToContestMutation(contestId);
   const voteMutation = useCastVoteMutation(contestId);
   const startMutation = useStartContestMutation();
+  const autoImportMutation = useAutoImportContestMutation(contestId);
+  const spotlightMutation = useSetContestSpotlightMutation(contestId);
+
+  useEffect(() => {
+    if (detail.data?.serverNow) {
+      const serverMs = Date.parse(detail.data.serverNow);
+      if (Number.isFinite(serverMs)) {
+        setClockOffsetMs(serverMs - Date.now());
+      }
+    }
+  }, [detail.data?.serverNow]);
 
   useEffect(() => {
     if (submitModalOpen && user) {
@@ -297,6 +350,38 @@ function ContestDetailView({
     }
   };
 
+  const handleAutoImport = async () => {
+    try {
+      const res = await autoImportMutation.mutateAsync({ scope: 'all' });
+      setFeedback(
+        res.addedCount > 0
+          ? `${res.addedCount} Trikots automatisch in den Wettbewerb aufgenommen (Gesamt: ${res.totalSubmissions}).`
+          : 'Alle verfügbaren Trikots sind bereits im Wettbewerb.'
+      );
+    } catch (err) {
+      setFeedback((err as Error).message);
+    }
+  };
+
+  const handleSetSpotlight = async (submissionId: string | null, durationSec = spotlightDuration) => {
+    try {
+      await spotlightMutation.mutateAsync({ submissionId, durationSec });
+      if (submissionId === null) {
+        setFeedback('Live-Countdown beendet.');
+      } else {
+        const subTitle = submissions.find((s) => s.id === submissionId)?.title ?? 'Trikot';
+        setFeedback(`Live-Countdown (${durationSec}s) für „${subTitle}“ gestartet!`);
+      }
+    } catch (err) {
+      setFeedback((err as Error).message);
+    }
+  };
+
+  const spotlightIdx = contest.spotlight
+    ? submissions.findIndex((s) => s.id === contest.spotlight?.submissionId)
+    : -1;
+  const activeSpotlightSub = spotlightIdx >= 0 ? submissions[spotlightIdx] : undefined;
+
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
       <button
@@ -355,6 +440,17 @@ function ContestDetailView({
                 </button>
               );
             })()}
+          {canEdit && (
+            <button
+              type="button"
+              disabled={autoImportMutation.isPending}
+              onClick={() => void handleAutoImport()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {autoImportMutation.isPending ? 'Fügt hinzu…' : 'Alle Trikots hinzufügen'}
+            </button>
+          )}
           {canEdit && (
             <button
               type="button"
@@ -428,31 +524,82 @@ function ContestDetailView({
         </div>
       )}
 
-      {/* Minimalist Switch: Entries vs Leaderboard */}
-      <div className="mb-6 flex items-center gap-4 border-b border-hairline text-xs">
-        <button
-          type="button"
-          onClick={() => setViewMode('entries')}
-          className={`border-b-2 pb-2.5 font-medium transition-colors ${
-            viewMode === 'entries'
-              ? 'border-ink text-ink'
-              : 'border-transparent text-zinc-400 hover:text-ink'
-          }`}
-        >
-          Einreichungen ({submissions.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode('leaderboard')}
-          className={`inline-flex items-center gap-1.5 border-b-2 pb-2.5 font-medium transition-colors ${
-            viewMode === 'leaderboard'
-              ? 'border-ink text-ink'
-              : 'border-transparent text-zinc-400 hover:text-ink'
-          }`}
-        >
-          <Award className="h-3.5 w-3.5" />
-          Rangliste
-        </button>
+      {contest.spotlight && activeSpotlightSub && (
+        <KahootSpotlightStage
+          submission={activeSpotlightSub}
+          submissionIndex={spotlightIdx}
+          totalSubmissions={submissions.length}
+          endsAt={contest.spotlight.endsAt}
+          durationSec={contest.spotlight.durationSec}
+          clockOffsetMs={clockOffsetMs}
+          canVote={contest.phase === 'VOTING'}
+          isSelf={Boolean(user && user.id === activeSpotlightSub.userId)}
+          allowSelfVote={contest.allowSelfVote}
+          votesRemaining={votesRemaining}
+          isVotingPending={voteMutation.isPending}
+          canControl={canEdit}
+          isControlPending={spotlightMutation.isPending}
+          selectedDuration={spotlightDuration}
+          onChangeDuration={setSpotlightDuration}
+          onVote={() => void handleVote(activeSpotlightSub.id)}
+          onRestart={() => void handleSetSpotlight(activeSpotlightSub.id, spotlightDuration)}
+          onNext={() => {
+            if (submissions.length < 2) return;
+            const nextSub = submissions[(spotlightIdx + 1) % submissions.length];
+            if (nextSub) void handleSetSpotlight(nextSub.id, spotlightDuration);
+          }}
+          onStop={() => void handleSetSpotlight(null, spotlightDuration)}
+        />
+      )}
+
+      {/* Minimalist Switch: Entries vs Leaderboard & Duration Selector */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-hairline text-xs">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => setViewMode('entries')}
+            className={`border-b-2 pb-2.5 font-medium transition-colors ${
+              viewMode === 'entries'
+                ? 'border-ink text-ink'
+                : 'border-transparent text-zinc-400 hover:text-ink'
+            }`}
+          >
+            Einreichungen ({submissions.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('leaderboard')}
+            className={`inline-flex items-center gap-1.5 border-b-2 pb-2.5 font-medium transition-colors ${
+              viewMode === 'leaderboard'
+                ? 'border-ink text-ink'
+                : 'border-transparent text-zinc-400 hover:text-ink'
+            }`}
+          >
+            <Award className="h-3.5 w-3.5" />
+            Rangliste
+          </button>
+        </div>
+
+        {canEdit && submissions.length > 0 && (
+          <div className="flex items-center gap-1.5 pb-2 text-[11px] text-zinc-500">
+            <Timer className="h-3.5 w-3.5" />
+            <span>Countdown-Dauer:</span>
+            {[15, 30, 45, 60].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => setSpotlightDuration(sec)}
+                className={`rounded border px-2 py-0.5 font-mono text-[10px] font-medium transition-colors ${
+                  spotlightDuration === sec
+                    ? 'border-ink bg-ink text-white'
+                    : 'border-hairline bg-white text-zinc-600 hover:border-zinc-400'
+                }`}
+              >
+                {sec}s
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {viewMode === 'entries' ? (
@@ -473,6 +620,11 @@ function ContestDetailView({
                 isVotingPending={voteMutation.isPending}
                 voteBurstKey={voteBursts[sub.id] ?? 0}
                 onVote={() => void handleVote(sub.id)}
+                canControlSpotlight={canEdit}
+                isSpotlightActive={contest.spotlight?.submissionId === sub.id}
+                isSpotlightPending={spotlightMutation.isPending}
+                spotlightDuration={spotlightDuration}
+                onStartSpotlight={() => void handleSetSpotlight(sub.id, spotlightDuration)}
               />
             ))}
           </div>

@@ -1306,4 +1306,181 @@ describe('API Integration (Hono + D1 + R2)', () => {
     const statuses = [r1.status, r2.status].sort();
     expect(statuses).toEqual([200, 401]);
   });
+
+  it('auto-imports all eligible designs into a contest and broadcasts per-jersey countdown spotlights to all viewers', async () => {
+    const { env, r2Store } = createTestEnv({ seed: true });
+    const app = createApp();
+
+    const tplRes = await app.request('/api/v1/templates', {}, env);
+    const templateId = ((await tplRes.json()) as { templates: Array<{ id: string }> }).templates[0]!.id;
+
+    const adminLogin = await app.request(
+      '/api/v1/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'admin@trikot-bee.local', password: 'Admin1234!' }),
+      },
+      env
+    );
+    const adminCookies = extractCookies(adminLogin);
+
+    const registerAndDesign = async (username: string, title: string, baseColor: string) => {
+      const reg = await app.request(
+        '/api/v1/auth/register',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username,
+            email: `${username}@example.com`,
+            password: 'Password123!',
+          }),
+        },
+        env
+      );
+      const cookies = extractCookies(reg);
+      const designRes = await app.request(
+        '/api/v1/designs',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(cookies) },
+          body: JSON.stringify({
+            templateId,
+            title,
+            configJson: { ...DEFAULT_DESIGN_CONFIG, baseColor },
+            previewFrontDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(200, 200)),
+            previewBackDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(200, 200)),
+            isPublic: false,
+          }),
+        },
+        env
+      );
+      expect(designRes.status).toBe(201);
+      return cookies;
+    };
+
+    const user1Cookies = await registerAndDesign('auto1', 'Weihnachts-Home', '#B91C1C');
+    await registerAndDesign('auto2', 'Weihnachts-Away', '#065F46');
+
+    const now = Date.now();
+    const day = 86_400_000;
+    const contestRes = await app.request(
+      '/api/v1/contests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({
+          title: 'Xmas Auto Cup',
+          description: 'Auto import and spotlight countdown test.',
+          submissionStart: new Date(now - day).toISOString(),
+          votingStart: new Date(now + day).toISOString(),
+          votingEnd: new Date(now + 2 * day).toISOString(),
+          maxVotesPerUser: 3,
+          allowSelfVote: false,
+        }),
+      },
+      env
+    );
+    const { contest } = (await contestRes.json()) as { contest: { id: string } };
+
+    // Normal USER forbidden -> 403
+    const forbiddenAuto = await app.request(
+      `/api/v1/contests/${contest.id}/auto-import`,
+      { method: 'POST', headers: { Cookie: cookieHeader(user1Cookies) } },
+      env
+    );
+    expect(forbiddenAuto.status).toBe(403);
+
+    const forbiddenSpotlight = await app.request(
+      `/api/v1/contests/${contest.id}/spotlight`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(user1Cookies) },
+        body: JSON.stringify({ submissionId: null, durationSec: 30 }),
+      },
+      env
+    );
+    expect(forbiddenSpotlight.status).toBe(403);
+
+    // ADMIN auto-imports all eligible jerseys -> 2 added
+    const importRes = await app.request(
+      `/api/v1/contests/${contest.id}/auto-import`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ scope: 'all' }),
+      },
+      env
+    );
+    expect(importRes.status).toBe(200);
+    const importJson = (await importRes.json()) as {
+      addedCount: number;
+      skippedCount: number;
+      totalSubmissions: number;
+    };
+    expect(importJson.addedCount).toBe(2);
+    expect(importJson.totalSubmissions).toBe(2);
+
+    // Idempotent second run: skips existing users without leaking R2 objects
+    const r2Before = r2Store.size;
+    const importAgain = await app.request(
+      `/api/v1/contests/${contest.id}/auto-import`,
+      { method: 'POST', headers: { Cookie: cookieHeader(adminCookies) } },
+      env
+    );
+    expect(importAgain.status).toBe(200);
+    expect(((await importAgain.json()) as { addedCount: number }).addedCount).toBe(0);
+    expect(r2Store.size).toBe(r2Before);
+
+    // Public detail returns submissions and allows admin to start shared 30s countdown spotlight
+    const detailRes = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
+    const detailJson = (await detailRes.json()) as {
+      submissions: Array<{ id: string }>;
+      contest: { spotlight: unknown };
+    };
+    expect(detailJson.submissions).toHaveLength(2);
+    expect(detailJson.contest.spotlight).toBeNull();
+
+    const firstSubId = detailJson.submissions[0]!.id;
+    const spotlightRes = await app.request(
+      `/api/v1/contests/${contest.id}/spotlight`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ submissionId: firstSubId, durationSec: 30 }),
+      },
+      env
+    );
+    expect(spotlightRes.status).toBe(200);
+
+    // Every anonymous / logged-in viewer sees the active countdown spotlight & serverNow
+    const publicDetailAfter = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
+    const publicJson = (await publicDetailAfter.json()) as {
+      serverNow: string;
+      contest: { spotlight: { submissionId: string; durationSec: number; endsAt: string } | null };
+    };
+    expect(publicJson.contest.spotlight).not.toBeNull();
+    expect(publicJson.contest.spotlight?.submissionId).toBe(firstSubId);
+    expect(publicJson.contest.spotlight?.durationSec).toBe(30);
+    expect(Date.parse(publicJson.contest.spotlight!.endsAt)).toBeGreaterThan(
+      Date.parse(publicJson.serverNow)
+    );
+
+    // Clear spotlight -> null
+    const clearRes = await app.request(
+      `/api/v1/contests/${contest.id}/spotlight`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ submissionId: null, durationSec: 30 }),
+      },
+      env
+    );
+    expect(clearRes.status).toBe(200);
+    const clearedDetail = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
+    expect(
+      ((await clearedDetail.json()) as { contest: { spotlight: unknown } }).contest.spotlight
+    ).toBeNull();
+  });
 });

@@ -89,6 +89,9 @@ export const contests = sqliteTable('contests', {
   votingEnd: text('voting_end').notNull(),
   maxVotesPerUser: integer('max_votes_per_user').notNull().default(3),
   allowSelfVote: integer('allow_self_vote', { mode: 'boolean' }).notNull().default(false),
+  spotlightSubmissionId: text('spotlight_submission_id'),
+  spotlightEndsAt: text('spotlight_ends_at'),
+  spotlightDurationSec: integer('spotlight_duration_sec'),
 });
 
 export const contestSubmissions = sqliteTable(

@@ -1,11 +1,13 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import {
   getContestPhase,
+  type AutoImportContestInput,
   type CastVoteInput,
   type ContestDTO,
   type ContestSubmissionDTO,
   type CreateContestInput,
   type LeaderboardEntryDTO,
+  type SpotlightContestInput,
   type StartContestInput,
   type SubmitToContestInput,
   type UpdateContestInput,
@@ -69,6 +71,14 @@ function toContestDTO(
       now
     ),
     submissionCount,
+    spotlight:
+      row.spotlightSubmissionId && row.spotlightEndsAt && row.spotlightDurationSec
+        ? {
+            submissionId: row.spotlightSubmissionId,
+            endsAt: row.spotlightEndsAt,
+            durationSec: row.spotlightDurationSec,
+          }
+        : null,
   };
 }
 
@@ -129,6 +139,7 @@ export async function getContestDetail(
   submissions: ContestSubmissionDTO[];
   myVotesUsed: number;
   mySubmissionId: string | null;
+  serverNow: string;
 }> {
   const [contestRow] = await db
     .select()
@@ -189,6 +200,7 @@ export async function getContestDetail(
     })),
     myVotesUsed: votedSet.size,
     mySubmissionId: mySubmission,
+    serverNow: new Date().toISOString(),
   };
 }
 
@@ -698,5 +710,162 @@ export async function getContestLeaderboard(
   return {
     phase,
     entries: ranked,
+  };
+}
+
+/**
+ * Automatically imports every user's newest eligible design (with valid front & back snapshots)
+ * into a contest by freezing configJson and cloning immutable previews into R2.
+ */
+export async function autoImportDesignsToContest(
+  db: AppDb,
+  bucket: R2Bucket,
+  contestId: string,
+  input: AutoImportContestInput = { scope: 'all' }
+): Promise<{ addedCount: number; skippedCount: number; totalSubmissions: number }> {
+  const [contest] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!contest) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  const existingRows = await db
+    .select({ userId: contestSubmissions.userId })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId));
+  const submittedUsers = new Set(existingRows.map((r) => r.userId));
+
+  const conditions = [isNotNull(designs.previewFrontKey), isNotNull(designs.previewBackKey)];
+  if (input.scope === 'public') {
+    conditions.push(eq(designs.isPublic, true));
+  }
+  if (contest.requiredTemplateId) {
+    conditions.push(eq(designs.templateId, contest.requiredTemplateId));
+  }
+
+  const candidates = await db
+    .select()
+    .from(designs)
+    .where(and(...conditions))
+    .orderBy(desc(designs.updatedAt));
+
+  let addedCount = 0;
+  let skippedCount = 0;
+
+  for (const d of candidates) {
+    if (submittedUsers.has(d.userId)) {
+      continue;
+    }
+    if (!d.previewFrontKey || !d.previewBackKey) {
+      skippedCount++;
+      continue;
+    }
+    submittedUsers.add(d.userId);
+
+    let frozenFrontKey: string | null = null;
+    let frozenBackKey: string | null = null;
+    try {
+      [frozenFrontKey, frozenBackKey] = await Promise.all([
+        cloneSnapshotObject(bucket, d.previewFrontKey, contestId, 'front'),
+        cloneSnapshotObject(bucket, d.previewBackKey, contestId, 'back'),
+      ]);
+
+      await db.insert(contestSubmissions).values({
+        id: crypto.randomUUID(),
+        contestId,
+        userId: d.userId,
+        sourceDesignId: d.id,
+        title: d.title,
+        frozenConfigJson: structuredClone(d.configJson),
+        frozenPreviewFrontKey: frozenFrontKey,
+        frozenPreviewBackKey: frozenBackKey,
+        submittedAt: new Date().toISOString(),
+      });
+      addedCount++;
+    } catch {
+      if (frozenFrontKey) await deleteObject(bucket, frozenFrontKey).catch(() => {});
+      if (frozenBackKey) await deleteObject(bucket, frozenBackKey).catch(() => {});
+      skippedCount++;
+    }
+  }
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(${contestSubmissions.id})` })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId));
+
+  return {
+    addedCount,
+    skippedCount,
+    totalSubmissions: Number(countRow?.count ?? 0),
+  };
+}
+
+/**
+ * Sets or clears the active synchronized Kahoot-style live spotlight countdown for a contest entry.
+ */
+export async function setContestSpotlight(
+  db: AppDb,
+  contestId: string,
+  input: SpotlightContestInput,
+  now: Date = new Date()
+): Promise<{ contest: ContestDTO; serverNow: string }> {
+  const [existing] = await db
+    .select()
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  if (!existing) {
+    throw new DomainError('CONTEST_NOT_FOUND', 404, 'Wettbewerb nicht gefunden.');
+  }
+
+  let spotlightSubmissionId: string | null = null;
+  let spotlightEndsAt: string | null = null;
+  let spotlightDurationSec: number | null = null;
+
+  if (input.submissionId) {
+    const [sub] = await db
+      .select({ id: contestSubmissions.id })
+      .from(contestSubmissions)
+      .where(
+        and(
+          eq(contestSubmissions.id, input.submissionId),
+          eq(contestSubmissions.contestId, contestId)
+        )
+      )
+      .limit(1);
+
+    if (!sub) {
+      throw new DomainError('SUBMISSION_NOT_FOUND', 404, 'Einreichung nicht gefunden.');
+    }
+
+    spotlightSubmissionId = sub.id;
+    spotlightDurationSec = input.durationSec;
+    spotlightEndsAt = new Date(now.getTime() + input.durationSec * 1000).toISOString();
+  }
+
+  const [updated] = await db
+    .update(contests)
+    .set({
+      spotlightSubmissionId,
+      spotlightEndsAt,
+      spotlightDurationSec,
+    })
+    .where(eq(contests.id, contestId))
+    .returning();
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(${contestSubmissions.id})` })
+    .from(contestSubmissions)
+    .where(eq(contestSubmissions.contestId, contestId));
+
+  return {
+    contest: toContestDTO(updated!, Number(countRow?.count ?? 0), now),
+    serverNow: now.toISOString(),
   };
 }
