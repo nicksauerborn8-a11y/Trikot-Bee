@@ -280,6 +280,27 @@ export const studioBackgroundIdSchema = z.enum([
 ]);
 export type StudioBackgroundId = z.infer<typeof studioBackgroundIdSchema>;
 
+export const overlayTargetSchema = z.enum(['front', 'back', 'all']);
+export type OverlayTarget = z.infer<typeof overlayTargetSchema>;
+
+export const overlayBlendModeSchema = z.enum(['source-over', 'multiply', 'screen', 'overlay']);
+export type OverlayBlendMode = z.infer<typeof overlayBlendModeSchema>;
+
+export const customOverlaySchema = z.object({
+  assetId: z.string().uuid().optional(),
+  assetUrl: z.string().min(1).max(2_000_000),
+  name: z.string().max(120).optional(),
+  target: overlayTargetSchema.default('front'),
+  opacity: z.number().min(0.05).max(1).default(0.9),
+  scale: z.number().min(0.25).max(3).default(1),
+  offsetX: z.number().min(-1).max(1).default(0),
+  offsetY: z.number().min(-1).max(1).default(0),
+  rotation: z.number().min(-180).max(180).default(0),
+  blendMode: overlayBlendModeSchema.default('source-over'),
+  repeat: z.boolean().default(false),
+});
+export type CustomOverlay = z.infer<typeof customOverlaySchema>;
+
 export const designConfigSchema = z.object({
   cut: jerseyCutSchema.default('set-in'),
   baseColor: hexColorSchema.default('#F8F9FA'),
@@ -319,6 +340,7 @@ export const designConfigSchema = z.object({
   collarText: z.string().max(24).default(''),
   logos: z.array(logoPlacementSchema).max(10).default([]),
   customTexts: z.array(customTextSchema).max(12).default([]),
+  customOverlay: customOverlaySchema.nullable().default(null),
   back: backTypographySchema.default({
     playerName: 'MUELLER',
     playerNumber: '10',

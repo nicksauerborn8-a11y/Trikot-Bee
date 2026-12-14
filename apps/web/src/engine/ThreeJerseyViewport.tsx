@@ -1,5 +1,5 @@
 import { ContactShadows, OrbitControls } from '@react-three/drei';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
   forwardRef,
   useEffect,
@@ -45,6 +45,7 @@ interface JerseySceneProps {
   meshUrl?: string | null;
   mannequinMode: MannequinStyle;
   background: StudioBackgroundId;
+  autoRotate: boolean;
   sceneApiRef: React.MutableRefObject<ThreeJerseyViewportHandle | null>;
   onUserOrbitStart?: () => void;
 }
@@ -79,14 +80,20 @@ function JerseyScene({
   meshUrl,
   mannequinMode,
   background,
+  autoRotate,
   sceneApiRef,
   onUserOrbitStart,
 }: JerseySceneProps) {
-  const { gl, scene, camera, size } = useThree();
+  const { gl, scene, camera, size, invalidate } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
   const groupContainerRef = useRef<THREE.Group | null>(null);
   const prevMannequinRef = useRef(mannequinMode !== 'none');
   const activeBgPhotoRef = useRef<{ texture: THREE.Texture; aspect: number } | null>(null);
+  const camAnimRef = useRef<{
+    from: THREE.Vector3;
+    to: THREE.Vector3;
+    progress: number;
+  } | null>(null);
   const [loadedGltf, setLoadedGltf] = useState<THREE.Group | null>(null);
 
   const bgPreset = useMemo(() => getStudioBackgroundPreset(background), [background]);
@@ -100,15 +107,17 @@ function JerseyScene({
     scene.environment = envTarget.texture;
     roomEnv.dispose();
     pmrem.dispose();
+    invalidate();
     return () => {
       scene.environment = null;
       envTarget.dispose();
     };
-  }, [gl, scene]);
+  }, [gl, scene, invalidate]);
 
   useEffect(() => {
     scene.environmentIntensity = bgPreset.envIntensity;
-  }, [scene, bgPreset.envIntensity]);
+    invalidate();
+  }, [scene, bgPreset.envIntensity, invalidate]);
 
   // Load real photographic background texture with instant fallback and clean VRAM disposal
   useEffect(() => {
@@ -116,6 +125,7 @@ function JerseyScene({
     let photoTexture: THREE.Texture | null = null;
     scene.background = fallbackBgTexture;
     activeBgPhotoRef.current = null;
+    invalidate();
 
     const loader = new THREE.TextureLoader();
     loader.load(
@@ -136,6 +146,7 @@ function JerseyScene({
         photoTexture = tex;
         activeBgPhotoRef.current = { texture: tex, aspect: imgAspect };
         scene.background = tex;
+        invalidate();
       },
       undefined,
       () => {
@@ -150,7 +161,7 @@ function JerseyScene({
       photoTexture?.dispose();
       fallbackBgTexture.dispose();
     };
-  }, [scene, bgPreset.imageUrl, fallbackBgTexture]);
+  }, [scene, bgPreset.imageUrl, fallbackBgTexture, invalidate]);
 
   // Keep photographic background cover-fitted on viewport resize without reloading image
   useEffect(() => {
@@ -161,16 +172,22 @@ function JerseyScene({
         size.width / Math.max(1, size.height),
         active.aspect
       );
+      invalidate();
     }
-  }, [size.width, size.height]);
+  }, [size.width, size.height, invalidate]);
 
-  // Persistent single UvCanvasManager & PBR maps per editor session (zero VRAM leaks)
-  const uvManager = useMemo(() => new UvCanvasManager(), []);
-  const pbrMaps = useMemo(() => createFabricPbrMaps(512), []);
+  // Persistent single UvCanvasManager & calibrated PBR maps per editor session (zero VRAM leaks)
+  const uvManager = useMemo(() => new UvCanvasManager(() => invalidate()), [invalidate]);
+  const pbrMaps = useMemo(() => createFabricPbrMaps(256), []);
 
   const jerseyMaterial = useMemo(() => {
     return new THREE.MeshPhysicalMaterial({
       map: uvManager.texture,
+      bumpMap: uvManager.reliefTexture,
+      bumpScale: 0.015,
+      clearcoat: 0.58,
+      clearcoatRoughness: 0.26,
+      clearcoatMap: uvManager.reliefTexture,
       normalMap: pbrMaps.normalMap,
       normalScale: new THREE.Vector2(0.52, 0.52),
       roughnessMap: pbrMaps.roughnessMap,
@@ -178,8 +195,8 @@ function JerseyScene({
       metalness: 0.01,
       aoMap: pbrMaps.aoMap,
       aoMapIntensity: 0.42,
-      sheen: 0.34,
-      sheenRoughness: 0.78,
+      sheen: 0.42,
+      sheenRoughness: 0.72,
       sheenColor: new THREE.Color('#F8FAFC'),
       side: THREE.FrontSide,
     });
@@ -217,11 +234,13 @@ function JerseyScene({
   // Tint inner lining and 3D sewn stripes dynamically
   useEffect(() => {
     innerMaterial.color.set(config.baseColor).multiplyScalar(0.55);
-  }, [config.baseColor, innerMaterial]);
+    invalidate();
+  }, [config.baseColor, innerMaterial, invalidate]);
 
   useEffect(() => {
     stripeMaterial.color.set(config.trimColor);
-  }, [config.trimColor, stripeMaterial]);
+    invalidate();
+  }, [config.trimColor, stripeMaterial, invalidate]);
 
   // Adjust material finish dynamically without reallocating material
   useEffect(() => {
@@ -229,27 +248,28 @@ function JerseyScene({
       if (config.fabricFinish === 'satin') {
         mat.roughness = 0.5;
         mat.metalness = 0.09;
-        mat.sheen = 0.48;
+        mat.sheen = 0.52;
         mat.sheenRoughness = 0.46;
         mat.normalScale.set(0.32, 0.32);
       } else if (config.fabricFinish === 'pro-mesh') {
         mat.roughness = 0.92;
         mat.metalness = 0.01;
-        mat.sheen = 0.28;
-        mat.sheenRoughness = 0.86;
+        mat.sheen = 0.32;
+        mat.sheenRoughness = 0.84;
         mat.normalScale.set(0.76, 0.76);
       } else {
         mat.roughness = 0.85;
         mat.metalness = 0.01;
-        mat.sheen = 0.34;
-        mat.sheenRoughness = 0.78;
+        mat.sheen = 0.42;
+        mat.sheenRoughness = 0.72;
         mat.normalScale.set(0.52, 0.52);
       }
       mat.needsUpdate = true;
     };
     applyFinish(jerseyMaterial);
     applyFinish(stripeMaterial);
-  }, [config.fabricFinish, jerseyMaterial, stripeMaterial]);
+    invalidate();
+  }, [config.fabricFinish, jerseyMaterial, stripeMaterial, invalidate]);
 
   // Optional external .glb/.gltf mesh loader when template provides one
   useEffect(() => {
@@ -341,8 +361,9 @@ function JerseyScene({
       hips.material.color.set(colorHex);
       hips.material.sheenColor.set(colorHex).lerp(new THREE.Color('#FFFFFF'), 0.35);
       hips.material.needsUpdate = true;
+      invalidate();
     }
-  }, [mannequinGroup, config.shortsColor]);
+  }, [mannequinGroup, config.shortsColor, invalidate]);
 
   useEffect(() => {
     return () => {
@@ -367,7 +388,37 @@ function JerseyScene({
     if (controlsRef.current) {
       controlsRef.current.update();
     }
-  }, [mannequinMode, camera]);
+    invalidate();
+  }, [mannequinMode, camera, invalidate]);
+
+  useEffect(() => {
+    invalidate();
+  }, [proceduralGroup, stripeRibbonsGroup, mannequinGroup, loadedGltf, autoRotate, invalidate]);
+
+  // Smooth cubic camera-preset glide & demand-driven turntable updates (zero idle GPU work)
+  useFrame((_, delta) => {
+    const anim = camAnimRef.current;
+    if (anim) {
+      anim.progress = Math.min(1, anim.progress + Math.min(delta, 0.05) / 0.34);
+      const ease = 1 - Math.pow(1 - anim.progress, 3);
+      camera.position.lerpVectors(anim.from, anim.to, ease);
+      camera.lookAt(0, 0, 0);
+      if (controlsRef.current) {
+        controlsRef.current.target.set(0, 0, 0);
+        controlsRef.current.update();
+      }
+      if (anim.progress >= 1) {
+        camAnimRef.current = null;
+      } else {
+        invalidate();
+      }
+      return;
+    }
+    if (autoRotate && controlsRef.current) {
+      controlsRef.current.update();
+      invalidate();
+    }
+  });
 
   // Trigger throttled 2D UV canvas repaint on any design config change
   useEffect(() => {
@@ -391,23 +442,32 @@ function JerseyScene({
 
   const hasMannequin = mannequinMode !== 'none' && !loadedGltf;
 
-  // Expose standardized camera controls & front/back WebP snapshot exporter
+  // Expose standardized camera controls & downscaled front/back WebP snapshot exporter
   useEffect(() => {
     sceneApiRef.current = {
       setCameraView: (view: CameraViewPreset) => {
-        const [x, y, z] = getCameraCoords(view, hasMannequin);
-        camera.position.set(x, y, z);
-        camera.lookAt(0, 0, 0);
-        if (controlsRef.current) {
-          controlsRef.current.target.set(0, 0, 0);
-          controlsRef.current.update();
-        }
+        const toCoords = getCameraCoords(view, hasMannequin);
+        camAnimRef.current = {
+          from: camera.position.clone(),
+          to: new THREE.Vector3(...toCoords),
+          progress: 0,
+        };
+        invalidate();
       },
       captureSnapshots: async () => {
+        camAnimRef.current = null;
         const prevPos = camera.position.clone();
         const prevTarget = controlsRef.current
           ? controlsRef.current.target.clone()
           : new THREE.Vector3(0, 0, 0);
+
+        const srcCanvas = gl.domElement;
+        const maxDim = 1024;
+        const scale = Math.min(1, maxDim / Math.max(srcCanvas.width || 1, srcCanvas.height || 1));
+        const snapCanvas = document.createElement('canvas');
+        snapCanvas.width = Math.max(1, Math.round(srcCanvas.width * scale));
+        snapCanvas.height = Math.max(1, Math.round(srcCanvas.height * scale));
+        const snapCtx = snapCanvas.getContext('2d');
 
         const renderFrom = (coords: [number, number, number]): string => {
           camera.position.set(...coords);
@@ -417,7 +477,12 @@ function JerseyScene({
             controlsRef.current.update();
           }
           gl.render(scene, camera);
-          return gl.domElement.toDataURL('image/webp', 0.9);
+          if (snapCtx) {
+            snapCtx.clearRect(0, 0, snapCanvas.width, snapCanvas.height);
+            snapCtx.drawImage(srcCanvas, 0, 0, snapCanvas.width, snapCanvas.height);
+            return snapCanvas.toDataURL('image/webp', 0.86);
+          }
+          return srcCanvas.toDataURL('image/webp', 0.86);
         };
 
         const frontDataUrl = renderFrom(getCameraCoords('front', hasMannequin));
@@ -430,6 +495,7 @@ function JerseyScene({
           controlsRef.current.update();
         }
         gl.render(scene, camera);
+        invalidate();
 
         return { frontDataUrl, backDataUrl };
       },
@@ -437,7 +503,7 @@ function JerseyScene({
     return () => {
       sceneApiRef.current = null;
     };
-  }, [camera, gl, scene, sceneApiRef, hasMannequin]);
+  }, [camera, gl, scene, sceneApiRef, hasMannequin, invalidate]);
 
   return (
     <>
@@ -464,6 +530,7 @@ function JerseyScene({
         color={bgPreset.lighting.rimColor}
         intensity={bgPreset.lighting.rimIntensity}
       />
+      <directionalLight position={[0, 5, -1.5]} color="#FFFFFF" intensity={0.35} />
       <directionalLight position={[0, -2, 2]} intensity={bgPreset.lighting.fillIntensity} />
 
       <group ref={groupContainerRef} position={[0, 0.05, 0]}>
@@ -479,6 +546,9 @@ function JerseyScene({
       </group>
 
       <ContactShadows
+        key={`${config.cut}-${mannequinMode}`}
+        frames={1}
+        resolution={256}
         position={[0, hasMannequin ? -1.1 : -0.78, 0]}
         color={bgPreset.shadowColor}
         opacity={bgPreset.shadowOpacity}
@@ -490,13 +560,18 @@ function JerseyScene({
       <OrbitControls
         ref={controlsRef}
         enablePan={false}
+        autoRotate={autoRotate}
+        autoRotateSpeed={1.8}
         minDistance={1.6}
         maxDistance={4.8}
         minPolarAngle={Math.PI * 0.2}
         maxPolarAngle={Math.PI * 0.78}
-        dampingFactor={0.07}
+        dampingFactor={0.08}
         enableDamping
-        onStart={onUserOrbitStart}
+        onStart={() => {
+          camAnimRef.current = null;
+          onUserOrbitStart?.();
+        }}
       />
     </>
   );
@@ -508,6 +583,7 @@ export interface ThreeJerseyViewportProps {
   meshUrl?: string | null;
   mannequinMode?: MannequinStyle;
   background?: StudioBackgroundId;
+  autoRotate?: boolean;
   className?: string;
   onUserOrbitStart?: () => void;
 }
@@ -522,6 +598,7 @@ export const ThreeJerseyViewport = forwardRef<
     meshUrl,
     mannequinMode = 'none',
     background = 'studio-light',
+    autoRotate = false,
     className,
     onUserOrbitStart,
   },
@@ -542,14 +619,15 @@ export const ThreeJerseyViewport = forwardRef<
   return (
     <div className={className ?? 'relative h-full w-full bg-surface'}>
       <Canvas
+        frameloop="demand"
         shadows
-        dpr={[1, 2]}
+        dpr={[1, 1.5]}
         camera={{ position: [0, 0.05, 2.55], fov: 36 }}
         gl={{
           antialias: true,
           preserveDrawingBuffer: true,
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.02,
+          toneMappingExposure: 1.06,
         }}
       >
         <JerseyScene
@@ -558,6 +636,7 @@ export const ThreeJerseyViewport = forwardRef<
           meshUrl={meshUrl}
           mannequinMode={mannequinMode}
           background={background}
+          autoRotate={autoRotate}
           sceneApiRef={sceneApiRef}
           onUserOrbitStart={onUserOrbitStart}
         />

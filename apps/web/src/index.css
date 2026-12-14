@@ -78,3 +78,117 @@ input[type='range']::-moz-range-thumb {
   background: #0a0a0a;
   cursor: pointer;
 }
+
+/* Cute Kahoot-inspired Christmas contest animations */
+@keyframes xmas-snowfall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  88% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(28px, 105vh, 0) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+@keyframes xmas-twinkle {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes kahoot-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.68) translateY(8px);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.07) translateY(-3px);
+  }
+  80% {
+    transform: scale(0.97) translateY(1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes kahoot-float-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.75);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, -10px, 0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -68px, 0) scale(0.95);
+  }
+}
+
+@keyframes kahoot-podium-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(34px) scale(0.86);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kahoot-confetti {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx, 24px), var(--ty, 70px), 0) rotate(280deg) scale(0.6);
+  }
+}
+
+.animate-kahoot-pop {
+  animation: kahoot-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-kahoot-podium {
+  animation: kahoot-podium-rise 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-kahoot-float {
+  animation: kahoot-float-up 1.25s ease-out forwards;
+}
+
+.animate-xmas-twinkle {
+  animation: xmas-twinkle 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-kahoot-pop,
+  .animate-kahoot-podium,
+  .animate-kahoot-float,
+  .animate-xmas-twinkle {
+    animation: none !important;
+  }
+}

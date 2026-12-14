@@ -604,3 +604,21 @@ export async function processAssetImage(
     skippedAlreadyTransparent,
   };
 }
+
+/**
+ * Converts any File, Blob, SVG, or data URL into a size-checked raster File (<= 4 MB, <= maxDim px)
+ * suitable for direct R2 server upload via validateUploadedLogo.
+ */
+export async function prepareImageForUpload(
+  source: File | Blob | string,
+  filename: string,
+  maxDim = 2048
+): Promise<{ file: File; dataUrl: string }> {
+  const canvas = await loadImageToCanvas(source, maxDim);
+  const encoded = await encodeWithinLimit(canvas, 4 * 1024 * 1024);
+  const ext = encoded.mimeType === 'image/png' ? 'png' : 'webp';
+  const baseName = filename.replace(/\.[^.]+$/, '') || 'design';
+  const file = new File([encoded.blob], `${baseName}.${ext}`, { type: encoded.mimeType });
+  const dataUrl = await blobToDataUrl(encoded.blob);
+  return { file, dataUrl };
+}

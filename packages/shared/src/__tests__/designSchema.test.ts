@@ -4,6 +4,7 @@ import {
   DEFAULT_UV_ZONES,
   backTypographySchema,
   customTextSchema,
+  customOverlaySchema,
   designConfigSchema,
   fontFamilySchema,
   gradientColorsSchema,
@@ -614,6 +615,19 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
     expect(DEFAULT_DESIGN_CONFIG.back.fillMode).toBe('solid');
     expect(DEFAULT_DESIGN_CONFIG.back.gradientColors).toEqual(['#111111', '#D97706']);
     expect(DEFAULT_DESIGN_CONFIG.back.gradientAngle).toBe(90);
+    expect(DEFAULT_DESIGN_CONFIG.customOverlay).toBeNull();
+
+    const parsedOverlay = customOverlaySchema.parse({ assetUrl: '/api/v1/media/logos/u1/art.webp' });
+    expect(parsedOverlay.target).toBe('front');
+    expect(parsedOverlay.opacity).toBe(0.9);
+    expect(parsedOverlay.scale).toBe(1);
+    expect(parsedOverlay.offsetX).toBe(0);
+    expect(parsedOverlay.offsetY).toBe(0);
+    expect(parsedOverlay.rotation).toBe(0);
+    expect(parsedOverlay.blendMode).toBe('source-over');
+    expect(parsedOverlay.repeat).toBe(false);
+    expect(customOverlaySchema.safeParse({ assetUrl: 'a', opacity: 0.01 }).success).toBe(false);
+    expect(customOverlaySchema.safeParse({ assetUrl: 'a', scale: 3.5 }).success).toBe(false);
   });
 
   it('includes 33 KIT_PRESETS including 17 Christmas presets and validates every preset cleanly', () => {

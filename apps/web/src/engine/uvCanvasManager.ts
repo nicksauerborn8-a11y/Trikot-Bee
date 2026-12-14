@@ -14,6 +14,8 @@ import { tintImageElement } from './backgroundRemoval';
 import { getManufacturerDataUrl } from './manufacturerLogos';
 
 const TEXTURE_SIZE = 2048;
+const RELIEF_SIZE = 1024;
+const RELIEF_SCALE = RELIEF_SIZE / TEXTURE_SIZE;
 // Pre-compensates torso UV-X circumferential stretch vs vertical UV-Y height (~1.98 / 2.67) for true 1:1 proportions
 const TORSO_UV_ASPECT = 0.72;
 const SLEEVE_UV_ASPECT = 0.94;
@@ -37,6 +39,18 @@ export function getUvPanelClipRect(
   return { x: 0.015, y: 0.068, width: 0.47, height: 0.638 };
 }
 
+export function getOverlayPanelRects(
+  target: 'front' | 'back' | 'all'
+): Array<{ x: number; y: number; width: number; height: number }> {
+  const front = { x: 0.015, y: 0.068, width: 0.47, height: 0.638 };
+  const back = { x: 0.515, y: 0.068, width: 0.47, height: 0.638 };
+  const sleeveL = { x: 0.015, y: 0.715, width: 0.47, height: 0.215 };
+  const sleeveR = { x: 0.515, y: 0.715, width: 0.47, height: 0.215 };
+  if (target === 'front') return [front];
+  if (target === 'back') return [back];
+  return [front, back, sleeveL, sleeveR];
+}
+
 /**
  * Persistent texture update without reallocating GPU memory.
  */
@@ -47,89 +61,28 @@ export function syncCanvasToTexture(texture: THREE.CanvasTexture): void {
 }
 
 /**
- * Manages an offscreen 2D HTML5 Canvas backed by Fabric.js StaticCanvas
- * feeding a single persistent THREE.CanvasTexture throttled via requestAnimationFrame.
+ * Generates all Fabric objects representing the selected jersey pattern within a UV panel.
+ * Extracted at module scope so unit tests can verify 100% pattern branch coverage without WebGL.
  */
-export class UvCanvasManager {
-  private readonly canvasEl: HTMLCanvasElement;
-  private readonly fabricCanvas: fabric.StaticCanvas;
-  public readonly texture: THREE.CanvasTexture;
-  private readonly imageCache = new Map<string, HTMLImageElement>();
-  private readonly tintedCache = new Map<string, HTMLCanvasElement>();
-  private rafId: number | null = null;
-  private renderSeq = 0;
-  private pendingRender: { config: DesignConfig; zones: UvZones } | null = null;
-  private disposed = false;
+export function buildPatternObjects(
+  config: DesignConfig,
+  panelX: number,
+  panelY: number,
+  panelW: number,
+  panelH: number
+): fabric.FabricObject[] {
+  const { pattern, accentColor, secondaryAccentColor, patternScale, patternOpacity } = config;
+  if (pattern === 'solid' || patternOpacity <= 0) return [];
 
-  constructor() {
-    this.canvasEl = document.createElement('canvas');
-    this.canvasEl.width = TEXTURE_SIZE;
-    this.canvasEl.height = TEXTURE_SIZE;
+  const clipPath = new fabric.Rect({
+    left: panelX,
+    top: panelY,
+    width: panelW,
+    height: panelH,
+    absolutePositioned: true,
+  });
 
-    this.fabricCanvas = new fabric.StaticCanvas(this.canvasEl, {
-      width: TEXTURE_SIZE,
-      height: TEXTURE_SIZE,
-      renderOnAddRemove: false,
-      enableRetinaScaling: false,
-    });
-
-    this.texture = new THREE.CanvasTexture(this.canvasEl);
-    this.texture.anisotropy = 8;
-    syncCanvasToTexture(this.texture);
-  }
-
-  public scheduleRender(
-    config: DesignConfig,
-    zones: UvZones = DEFAULT_UV_ZONES
-  ): void {
-    if (this.disposed) return;
-    this.pendingRender = { config, zones };
-
-    if (this.rafId !== null) return;
-    this.rafId = window.requestAnimationFrame(() => {
-      this.rafId = null;
-      if (this.disposed || !this.pendingRender) return;
-      const { config: nextConfig, zones: nextZones } = this.pendingRender;
-      this.pendingRender = null;
-      void this.render(nextConfig, nextZones);
-    });
-  }
-
-  private loadImage(url: string): Promise<HTMLImageElement | null> {
-    const cached = this.imageCache.get(url);
-    if (cached) return Promise.resolve(cached);
-
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        this.imageCache.set(url, img);
-        resolve(img);
-      };
-      img.onerror = () => resolve(null);
-      img.src = url;
-    });
-  }
-
-  private drawPatternOnPanel(
-    config: DesignConfig,
-    panelX: number,
-    panelY: number,
-    panelW: number,
-    panelH: number
-  ): void {
-    const { pattern, accentColor, secondaryAccentColor, patternScale, patternOpacity } = config;
-    if (pattern === 'solid' || patternOpacity <= 0) return;
-
-    const clipPath = new fabric.Rect({
-      left: panelX,
-      top: panelY,
-      width: panelW,
-      height: panelH,
-      absolutePositioned: true,
-    });
-
-    const objects: fabric.FabricObject[] = [];
+  const objects: fabric.FabricObject[] = [];
 
     if (pattern === 'vertical-stripes') {
       const stripeCount = Math.max(3, Math.round(7 / patternScale));
@@ -1211,16 +1164,7 @@ export class UvCanvasManager {
           opacity: patternOpacity * 0.85,
         })
       );
-    } else if (
-      pattern === 'xmas-snowflakes' ||
-      pattern === 'xmas-nordic-knit' ||
-      pattern === 'xmas-pine-trees' ||
-      pattern === 'xmas-candy-cane' ||
-      pattern === 'xmas-starry-night' ||
-      pattern === 'xmas-gift-ribbon' ||
-      pattern === 'xmas-reindeer-knit' ||
-      pattern === 'xmas-holly-diamonds'
-    ) {
+    } else if (pattern.startsWith('xmas-')) {
       const addStar = (
         cx: number,
         cy: number,
@@ -2090,8 +2034,239 @@ export class UvCanvasManager {
       }
     }
 
+  for (const obj of objects) {
+    obj.clipPath = clipPath;
+  }
+  return objects;
+}
+
+/**
+ * Manages an offscreen 2D HTML5 Canvas backed by Fabric.js StaticCanvas
+ * feeding a persistent THREE.CanvasTexture + 3D relief bump/clearcoat CanvasTexture
+ * throttled via requestAnimationFrame, with offscreen pattern-layer caching.
+ */
+export class UvCanvasManager {
+  private readonly canvasEl: HTMLCanvasElement;
+  private readonly fabricCanvas: fabric.StaticCanvas;
+  private readonly reliefCanvas: HTMLCanvasElement;
+  private readonly reliefCtx: CanvasRenderingContext2D;
+  private readonly patternCacheCanvas: HTMLCanvasElement;
+  private readonly patternCacheCtx: CanvasRenderingContext2D;
+  private patternCacheKey = '';
+  public readonly texture: THREE.CanvasTexture;
+  public readonly reliefTexture: THREE.CanvasTexture;
+  private readonly imageCache = new Map<string, HTMLImageElement>();
+  private readonly tintedCache = new Map<string, HTMLCanvasElement>();
+  private readonly maskCache = new Map<string, HTMLCanvasElement>();
+  private rafId: number | null = null;
+  private renderSeq = 0;
+  private pendingRender: { config: DesignConfig; zones: UvZones } | null = null;
+  private disposed = false;
+  private readonly onRendered?: () => void;
+
+  constructor(onRendered?: () => void) {
+    this.onRendered = onRendered;
+    this.canvasEl = document.createElement('canvas');
+    this.canvasEl.width = TEXTURE_SIZE;
+    this.canvasEl.height = TEXTURE_SIZE;
+
+    this.fabricCanvas = new fabric.StaticCanvas(this.canvasEl, {
+      width: TEXTURE_SIZE,
+      height: TEXTURE_SIZE,
+      renderOnAddRemove: false,
+      enableRetinaScaling: false,
+    });
+
+    this.patternCacheCanvas = document.createElement('canvas');
+    this.patternCacheCanvas.width = TEXTURE_SIZE;
+    this.patternCacheCanvas.height = TEXTURE_SIZE;
+    this.patternCacheCtx = this.patternCacheCanvas.getContext('2d')!;
+
+    this.reliefCanvas = document.createElement('canvas');
+    this.reliefCanvas.width = RELIEF_SIZE;
+    this.reliefCanvas.height = RELIEF_SIZE;
+    this.reliefCtx = this.reliefCanvas.getContext('2d')!;
+
+    this.texture = new THREE.CanvasTexture(this.canvasEl);
+    this.texture.anisotropy = 8;
+    syncCanvasToTexture(this.texture);
+
+    this.reliefTexture = new THREE.CanvasTexture(this.reliefCanvas);
+    this.reliefTexture.anisotropy = 4;
+    this.reliefTexture.colorSpace = THREE.NoColorSpace;
+    this.reliefTexture.flipY = false;
+    this.reliefTexture.needsUpdate = true;
+  }
+
+  public scheduleRender(
+    config: DesignConfig,
+    zones: UvZones = DEFAULT_UV_ZONES
+  ): void {
+    if (this.disposed) return;
+    this.pendingRender = { config, zones };
+
+    if (this.rafId !== null) return;
+    this.rafId = window.requestAnimationFrame(() => {
+      this.rafId = null;
+      if (this.disposed || !this.pendingRender) return;
+      const { config: nextConfig, zones: nextZones } = this.pendingRender;
+      this.pendingRender = null;
+      void this.render(nextConfig, nextZones);
+    });
+  }
+
+  private loadImage(url: string): Promise<HTMLImageElement | null> {
+    const cached = this.imageCache.get(url);
+    if (cached) return Promise.resolve(cached);
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        this.imageCache.set(url, img);
+        resolve(img);
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+  }
+
+  private getWhiteSilhouette(img: HTMLImageElement, cacheKey: string): HTMLCanvasElement {
+    const cached = this.maskCache.get(cacheKey);
+    if (cached) return cached;
+
+    const iw = img.naturalWidth || img.width || 64;
+    const ih = img.naturalHeight || img.height || 64;
+    const scale = Math.min(1, 256 / Math.max(iw, ih));
+    const w = Math.max(2, Math.round(iw * scale));
+    const h = Math.max(2, Math.round(ih * scale));
+
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+
+    if (this.maskCache.size > 40) {
+      this.maskCache.clear();
+    }
+    this.maskCache.set(cacheKey, c);
+    return c;
+  }
+
+  private stampReliefSprite(
+    img: HTMLImageElement,
+    cacheKey: string,
+    centerX: number,
+    centerY: number,
+    drawW: number,
+    drawH: number,
+    angleDeg: number,
+    opacity: number,
+    clipRect: { x: number; y: number; width: number; height: number }
+  ): void {
+    const mask = this.getWhiteSilhouette(img, cacheKey);
+    const ctx = this.reliefCtx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(
+      clipRect.x * RELIEF_SIZE,
+      clipRect.y * RELIEF_SIZE,
+      clipRect.width * RELIEF_SIZE,
+      clipRect.height * RELIEF_SIZE
+    );
+    ctx.clip();
+
+    ctx.translate(centerX * RELIEF_SCALE, centerY * RELIEF_SCALE);
+    if (angleDeg !== 0) {
+      ctx.rotate((angleDeg * Math.PI) / 180);
+    }
+    ctx.globalAlpha = Math.max(0.15, opacity);
+    const rw = drawW * RELIEF_SCALE;
+    const rh = drawH * RELIEF_SCALE;
+    // Bevel halo + raised face creates authentic 3D embroidered/heat-pressed badge contour
+    ctx.shadowColor = 'rgba(220, 220, 220, 0.92)';
+    ctx.shadowBlur = 4;
+    ctx.drawImage(mask, -rw / 2, -rh / 2, rw, rh);
+    ctx.shadowBlur = 0;
+    ctx.drawImage(mask, -rw / 2, -rh / 2, rw, rh);
+    ctx.restore();
+  }
+
+  private drawCustomOverlay(
+    img: HTMLImageElement,
+    overlay: NonNullable<DesignConfig['customOverlay']>
+  ): void {
+    const imgW = img.naturalWidth || img.width;
+    const imgH = img.naturalHeight || img.height;
+    if (!imgW || !imgH) return;
+
+    const panelRects = getOverlayPanelRects(overlay.target);
+    for (const rect of panelRects) {
+      const px = Math.round(rect.x * TEXTURE_SIZE);
+      const py = Math.round(rect.y * TEXTURE_SIZE);
+      const pw = Math.round(rect.width * TEXTURE_SIZE);
+      const ph = Math.round(rect.height * TEXTURE_SIZE);
+
+      const pCanvas = document.createElement('canvas');
+      pCanvas.width = pw;
+      pCanvas.height = ph;
+      const ctx = pCanvas.getContext('2d')!;
+
+      const isSleeve = rect.y > 0.7;
+      const aspectX = isSleeve ? SLEEVE_UV_ASPECT : TORSO_UV_ASPECT;
+      const cx = pw * (0.5 + overlay.offsetX * 0.5);
+      const cy = ph * (0.5 + overlay.offsetY * 0.5);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (overlay.rotation !== 0) {
+        ctx.rotate((overlay.rotation * Math.PI) / 180);
+      }
+
+      if (overlay.repeat) {
+        const pat = ctx.createPattern(img, 'repeat');
+        if (pat) {
+          const baseFit = Math.max(pw * 0.35 / (imgW * aspectX), ph * 0.35 / imgH);
+          const sx = baseFit * aspectX * overlay.scale;
+          const sy = baseFit * overlay.scale;
+          if (typeof pat.setTransform === 'function' && typeof DOMMatrix !== 'undefined') {
+            pat.setTransform(new DOMMatrix().scale(sx, sy));
+          }
+          ctx.fillStyle = pat;
+          ctx.fillRect(-pw * 1.5, -ph * 1.5, pw * 3, ph * 3);
+        }
+      } else {
+        const coverScale = Math.max(pw / (imgW * aspectX), ph / imgH) * overlay.scale;
+        const dw = imgW * aspectX * coverScale;
+        const dh = imgH * coverScale;
+        ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      }
+      ctx.restore();
+
+      this.fabricCanvas.add(
+        new fabric.FabricImage(pCanvas, {
+          left: px,
+          top: py,
+          opacity: overlay.opacity,
+          globalCompositeOperation: overlay.blendMode,
+        })
+      );
+    }
+  }
+
+  private drawPatternOnPanel(
+    config: DesignConfig,
+    panelX: number,
+    panelY: number,
+    panelW: number,
+    panelH: number
+  ): void {
+    const objects = buildPatternObjects(config, panelX, panelY, panelW, panelH);
     for (const obj of objects) {
-      obj.clipPath = clipPath;
       this.fabricCanvas.add(obj);
     }
   }
@@ -2820,9 +2995,12 @@ export class UvCanvasManager {
           )
         : Promise.resolve();
 
-    const [mfgImg, loadedLogos] = await Promise.all([
+    const [mfgImg, overlayImg, loadedLogos] = await Promise.all([
       mfgUrl && config.manufacturerLogoPosition !== 'hidden'
         ? this.loadImage(mfgUrl)
+        : Promise.resolve(null),
+      config.customOverlay?.assetUrl
+        ? this.loadImage(config.customOverlay.assetUrl)
         : Promise.resolve(null),
       Promise.all(
         config.logos.map(async (logo) => ({
@@ -2835,52 +3013,84 @@ export class UvCanvasManager {
 
     if (this.disposed || seq !== this.renderSeq) return;
 
+    this.reliefCtx.clearRect(0, 0, RELIEF_SIZE, RELIEF_SIZE);
     this.fabricCanvas.clear();
-    this.fabricCanvas.backgroundColor = config.baseColor;
 
-    // 1. Sleeve base fill [v: 0.71..1.0]
-    const sleeveFill = config.sleeveColor || config.baseColor;
-    this.fabricCanvas.add(
-      new fabric.Rect({
-        left: 0,
-        top: TEXTURE_SIZE * 0.71,
-        width: TEXTURE_SIZE,
-        height: TEXTURE_SIZE * 0.29,
-        fill: sleeveFill,
-      })
-    );
+    const patternKey = [
+      config.baseColor,
+      config.sleeveColor || config.baseColor,
+      config.accentColor,
+      config.secondaryAccentColor,
+      config.pattern,
+      config.patternScale,
+      config.patternOpacity,
+      config.sleevePattern ? '1' : '0',
+    ].join('|');
 
-    // 2. Pattern overlays on front & back torso (and optionally sleeves)
-    this.drawPatternOnPanel(
-      config,
-      0,
-      TEXTURE_SIZE * 0.06,
-      TEXTURE_SIZE * 0.5,
-      TEXTURE_SIZE * 0.65
-    );
-    this.drawPatternOnPanel(
-      config,
-      TEXTURE_SIZE * 0.5,
-      TEXTURE_SIZE * 0.06,
-      TEXTURE_SIZE * 0.5,
-      TEXTURE_SIZE * 0.65
-    );
+    if (patternKey === this.patternCacheKey) {
+      this.fabricCanvas.add(
+        new fabric.FabricImage(this.patternCacheCanvas, {
+          left: 0,
+          top: 0,
+        })
+      );
+    } else {
+      this.fabricCanvas.backgroundColor = config.baseColor;
 
-    if (config.sleevePattern) {
+      // 1. Sleeve base fill [v: 0.71..1.0]
+      const sleeveFill = config.sleeveColor || config.baseColor;
+      this.fabricCanvas.add(
+        new fabric.Rect({
+          left: 0,
+          top: TEXTURE_SIZE * 0.71,
+          width: TEXTURE_SIZE,
+          height: TEXTURE_SIZE * 0.29,
+          fill: sleeveFill,
+        })
+      );
+
+      // 2. Pattern overlays on front & back torso (and optionally sleeves)
       this.drawPatternOnPanel(
         config,
         0,
-        TEXTURE_SIZE * 0.71,
+        TEXTURE_SIZE * 0.06,
         TEXTURE_SIZE * 0.5,
-        TEXTURE_SIZE * 0.22
+        TEXTURE_SIZE * 0.65
       );
       this.drawPatternOnPanel(
         config,
         TEXTURE_SIZE * 0.5,
-        TEXTURE_SIZE * 0.71,
+        TEXTURE_SIZE * 0.06,
         TEXTURE_SIZE * 0.5,
-        TEXTURE_SIZE * 0.22
+        TEXTURE_SIZE * 0.65
       );
+
+      if (config.sleevePattern) {
+        this.drawPatternOnPanel(
+          config,
+          0,
+          TEXTURE_SIZE * 0.71,
+          TEXTURE_SIZE * 0.5,
+          TEXTURE_SIZE * 0.22
+        );
+        this.drawPatternOnPanel(
+          config,
+          TEXTURE_SIZE * 0.5,
+          TEXTURE_SIZE * 0.71,
+          TEXTURE_SIZE * 0.5,
+          TEXTURE_SIZE * 0.22
+        );
+      }
+
+      this.fabricCanvas.renderAll();
+      this.patternCacheCtx.clearRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
+      this.patternCacheCtx.drawImage(this.canvasEl, 0, 0);
+      this.patternCacheKey = patternKey;
+    }
+
+    // 2b. Full-panel custom artwork overlay (user graphic across front / back / whole jersey)
+    if (overlayImg && config.customOverlay) {
+      this.drawCustomOverlay(overlayImg, config.customOverlay);
     }
 
     // 3. Side panels, shoulder/sleeve trims, collar & cuffs
@@ -2939,12 +3149,29 @@ export class UvCanvasManager {
 
     // 5. Back typography (Player Name & Back Number on back panel u in [0.52..0.98])
     const backCenterX = TEXTURE_SIZE * 0.75;
+    const stampBackFlockRelief = (txt: string, leftPx: number, topPx: number, fontSizePx: number) => {
+      const ctx = this.reliefCtx;
+      ctx.save();
+      ctx.translate(leftPx * RELIEF_SCALE, topPx * RELIEF_SCALE);
+      ctx.scale(TORSO_UV_ASPECT, 1);
+      ctx.font = `700 ${Math.round(fontSizePx * RELIEF_SCALE)}px "${config.back.fontFamily}", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(185, 185, 185, 0.85)';
+      ctx.shadowColor = 'rgba(165, 165, 165, 0.75)';
+      ctx.shadowBlur = 2;
+      ctx.fillText(txt, 0, 0);
+      ctx.restore();
+    };
+
     if (config.back.playerName.trim()) {
+      const nameStr = config.back.playerName.trim().toUpperCase();
+      const nameSize = Math.round(76 * (config.back.nameScale ?? 1));
       this.addDecoratedText({
-        text: config.back.playerName.trim().toUpperCase(),
+        text: nameStr,
         left: backCenterX,
         top: TEXTURE_SIZE * 0.22,
-        fontSize: Math.round(76 * (config.back.nameScale ?? 1)),
+        fontSize: nameSize,
         fontFamily: config.back.fontFamily,
         color: config.back.textColor,
         strokeColor: config.back.strokeColor,
@@ -2956,14 +3183,17 @@ export class UvCanvasManager {
         gradientColors: config.back.gradientColors,
         gradientAngle: config.back.gradientAngle,
       });
+      stampBackFlockRelief(nameStr, backCenterX, TEXTURE_SIZE * 0.22, nameSize);
     }
 
     if (config.back.playerNumber.trim()) {
+      const numStr = config.back.playerNumber.trim();
+      const numSize = Math.round(350 * config.back.numberScale);
       this.addDecoratedText({
-        text: config.back.playerNumber.trim(),
+        text: numStr,
         left: backCenterX,
         top: TEXTURE_SIZE * 0.41,
-        fontSize: Math.round(350 * config.back.numberScale),
+        fontSize: numSize,
         fontFamily: config.back.fontFamily,
         color: config.back.textColor,
         strokeColor: config.back.strokeColor,
@@ -2977,9 +3207,10 @@ export class UvCanvasManager {
         gradientColors: config.back.gradientColors,
         gradientAngle: config.back.gradientAngle,
       });
+      stampBackFlockRelief(numStr, backCenterX, TEXTURE_SIZE * 0.41, numSize);
     }
 
-    // 6. Manufacturer mark (with 1:1 proportions, positioning, scale & custom recoloring)
+    // 6. Manufacturer mark (with 1:1 proportions, positioning, scale, 3D contact shadow & relief bump)
     if (mfgImg && mfgUrl && config.manufacturerLogoPosition !== 'hidden') {
       const mfgZone =
         config.manufacturerLogoPosition === 'chest_center'
@@ -3024,6 +3255,12 @@ export class UvCanvasManager {
             originY: 'center',
             scaleX: fitScale * TORSO_UV_ASPECT,
             scaleY: fitScale,
+            shadow: new fabric.Shadow({
+              color: 'rgba(0, 0, 0, 0.30)',
+              blur: 6,
+              offsetX: 1.5,
+              offsetY: 3,
+            }),
             clipPath: new fabric.Rect({
               left: mfgClip.x * TEXTURE_SIZE,
               top: mfgClip.y * TEXTURE_SIZE,
@@ -3033,10 +3270,21 @@ export class UvCanvasManager {
             }),
           })
         );
+        this.stampReliefSprite(
+          mfgImg,
+          mfgUrl,
+          posX,
+          posY,
+          imgW * fitScale * TORSO_UV_ASPECT,
+          imgH * fitScale,
+          0,
+          1,
+          mfgClip
+        );
       }
     }
 
-    // 7. User placed logos (with 1:1 UV aspect correction, panel clipping & optional recoloring)
+    // 7. User placed logos & official patches (1:1 aspect, panel clipping, 3D contact shadow & bump relief)
     for (const { logo, img } of loadedLogos) {
       if (!img) continue;
       const zone = zones[logo.zone] ?? DEFAULT_UV_ZONES[logo.zone];
@@ -3077,6 +3325,12 @@ export class UvCanvasManager {
           scaleY: fitScale,
           angle: logo.rotation,
           opacity: logo.opacity,
+          shadow: new fabric.Shadow({
+            color: 'rgba(0, 0, 0, 0.34)',
+            blur: 7,
+            offsetX: 2,
+            offsetY: 4,
+          }),
           clipPath: new fabric.Rect({
             left: logoClip.x * TEXTURE_SIZE,
             top: logoClip.y * TEXTURE_SIZE,
@@ -3085,6 +3339,17 @@ export class UvCanvasManager {
             absolutePositioned: true,
           }),
         })
+      );
+      this.stampReliefSprite(
+        img,
+        logo.assetUrl,
+        zoneCenterX,
+        zoneCenterY,
+        imgW * fitScale * aspectX,
+        imgH * fitScale,
+        logo.rotation,
+        logo.opacity,
+        logoClip
       );
     }
 
@@ -3128,6 +3393,8 @@ export class UvCanvasManager {
 
     this.fabricCanvas.renderAll();
     syncCanvasToTexture(this.texture);
+    this.reliefTexture.needsUpdate = true;
+    this.onRendered?.();
   }
 
   private resolveTextZoneAnchor(
@@ -3159,7 +3426,9 @@ export class UvCanvasManager {
     }
     this.fabricCanvas.dispose();
     this.texture.dispose();
+    this.reliefTexture.dispose();
     this.imageCache.clear();
     this.tintedCache.clear();
+    this.maskCache.clear();
   }
 }

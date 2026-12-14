@@ -7,17 +7,19 @@ import {
   Plus,
   RotateCw,
   Send,
+  Snowflake,
   ThumbsUp,
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   ContestDTO,
   ContestPhase,
   ContestSubmissionDTO,
   TemplateDTO,
 } from '@trikot-bee/shared';
+import { ApiError } from '../../api/client';
 import {
   useCastVoteMutation,
   useContestDetail,
@@ -32,6 +34,13 @@ import {
   useUpdateContestMutation,
 } from '../../api/hooks';
 import { useAuthStore } from '../../stores/authStore';
+import { useEditorStore } from '../../stores/editorStore';
+import {
+  FestiveSnowOverlay,
+  KahootChristmasPodium,
+  SubmissionCelebrationBanner,
+  VoteBurstEffect,
+} from './ContestFestiveEffects';
 
 const PHASE_STYLES: Record<ContestPhase, { label: string; dot: string }> = {
   UPCOMING: { label: 'Angekündigt', dot: 'bg-zinc-400' },
@@ -75,6 +84,7 @@ function SubmissionCard({
   allowSelfVote,
   votesRemaining,
   isVotingPending,
+  voteBurstKey,
   onVote,
 }: {
   submission: ContestSubmissionDTO;
@@ -83,13 +93,21 @@ function SubmissionCard({
   allowSelfVote: boolean;
   votesRemaining: number;
   isVotingPending: boolean;
+  voteBurstKey: number;
   onVote: () => void;
 }) {
   const [showBack, setShowBack] = useState(false);
   const selfBlocked = isSelf && !allowSelfVote;
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-lg border border-hairline bg-white">
+    <article
+      className={`relative flex flex-col overflow-hidden rounded-lg border bg-white transition-transform duration-200 ${
+        submission.hasVoted
+          ? 'border-emerald-500/60 ring-1 ring-emerald-500/20'
+          : 'border-hairline hover:-translate-y-0.5'
+      }`}
+    >
+      <VoteBurstEffect triggerKey={voteBurstKey} />
       <div className="relative flex aspect-[4/5] items-center justify-center bg-surface">
         <img
           src={showBack ? submission.frozenPreviewBackUrl : submission.frozenPreviewFrontUrl}
@@ -117,9 +135,9 @@ function SubmissionCard({
         {canVote && (
           <div>
             {submission.hasVoted ? (
-              <div className="flex items-center justify-center gap-1.5 rounded-md border border-hairline bg-surface py-1.5 text-[11px] font-medium text-zinc-600">
-                <Check className="h-3 w-3 text-emerald-600" />
-                Stimme abgegeben
+              <div className="animate-kahoot-pop flex items-center justify-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-50 py-1.5 text-[11px] font-semibold text-emerald-700">
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                Stimme abgegeben ⭐
               </div>
             ) : selfBlocked ? (
               <div className="rounded-md border border-hairline py-1.5 text-center text-[11px] text-zinc-400">
@@ -130,10 +148,10 @@ function SubmissionCard({
                 type="button"
                 disabled={votesRemaining <= 0 || isVotingPending}
                 onClick={() => onVote()}
-                className="flex w-full items-center justify-center gap-1.5 rounded-md bg-ink py-1.5 text-[11px] font-medium text-white transition-opacity hover:opacity-85 disabled:opacity-40"
+                className="flex w-full items-center justify-center gap-1.5 rounded-md bg-gradient-to-r from-emerald-700 to-emerald-600 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-transform hover:scale-[1.02] active:scale-95 disabled:opacity-40"
               >
                 <ThumbsUp className="h-3 w-3" />
-                Abstimmen
+                Abstimmen 🎄
               </button>
             )}
           </div>
@@ -189,11 +207,16 @@ function ContestDetailView({
 }) {
   const user = useAuthStore((s) => s.user);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
+  const isEditorDirty = useEditorStore((s) => s.isDirty);
 
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [selectedDesignId, setSelectedDesignId] = useState('');
   const [viewMode, setViewMode] = useState<'entries' | 'leaderboard'>('entries');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [celebrationTitle, setCelebrationTitle] = useState<string | null>(null);
+  const [voteBursts, setVoteBursts] = useState<Record<string, number>>({});
+  const [podiumReplayKey, setPodiumReplayKey] = useState(1);
+  const submittingRef = useRef(false);
 
   const detail = useContestDetail(contestId);
   const leaderboard = useContestLeaderboard(contestId);
@@ -201,6 +224,18 @@ function ContestDetailView({
   const submitMutation = useSubmitToContestMutation(contestId);
   const voteMutation = useCastVoteMutation(contestId);
   const startMutation = useStartContestMutation();
+
+  useEffect(() => {
+    if (submitModalOpen && user) {
+      void myDesigns.refetch();
+    }
+  }, [submitModalOpen, user]);
+
+  useEffect(() => {
+    if (viewMode === 'leaderboard') {
+      setPodiumReplayKey((k) => k + 1);
+    }
+  }, [viewMode]);
 
   if (detail.isLoading || !detail.data) {
     return (
@@ -222,14 +257,29 @@ function ContestDetailView({
 
   const handleSubmitDesign = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedDesignId) return;
+    if (!selectedDesignId || submittingRef.current) return;
+    submittingRef.current = true;
+    const chosenTitle =
+      eligibleDesigns.find((d) => d.id === selectedDesignId)?.title ?? 'Dein Trikot';
+
     try {
       await submitMutation.mutateAsync({ designId: selectedDesignId });
+      await detail.refetch();
       setSubmitModalOpen(false);
       setSelectedDesignId('');
+      setCelebrationTitle(chosenTitle);
       setFeedback('Design eingefroren und erfolgreich eingereicht.');
     } catch (err) {
-      setFeedback((err as Error).message);
+      if (err instanceof ApiError && err.code === 'ALREADY_SUBMITTED') {
+        await detail.refetch();
+        setSubmitModalOpen(false);
+        setSelectedDesignId('');
+        setFeedback('Deine Einreichung ist bereits sicher im Wettbewerb gespeichert.');
+      } else {
+        setFeedback((err as Error).message);
+      }
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -240,7 +290,8 @@ function ContestDetailView({
     }
     try {
       await voteMutation.mutateAsync({ submissionId, weight: 1 });
-      setFeedback('Stimme gezählt.');
+      setVoteBursts((prev) => ({ ...prev, [submissionId]: (prev[submissionId] ?? 0) + 1 }));
+      setFeedback('Stimme gezählt! ⭐');
     } catch (err) {
       setFeedback((err as Error).message);
     }
@@ -344,12 +395,29 @@ function ContestDetailView({
           )}
 
           {contest.phase === 'VOTING' && user && (
-            <div className="rounded-md border border-hairline bg-surface px-3 py-2 font-mono text-[11px] text-ink">
-              Stimmen übrig: {votesRemaining} / {contest.maxVotesPerUser}
+            <div className="flex items-center gap-2.5 rounded-md border border-emerald-500/30 bg-emerald-50/70 px-3 py-2 font-mono text-[11px] font-semibold text-emerald-900">
+              <span>Stimmen übrig: {votesRemaining} / {contest.maxVotesPerUser}</span>
+              <span className="flex gap-1">
+                {Array.from({ length: contest.maxVotesPerUser }).map((_, i) => (
+                  <span
+                    key={i}
+                    className={`h-2 w-2 rounded-full ${
+                      i < votesRemaining ? 'bg-emerald-600' : 'bg-zinc-300'
+                    }`}
+                  />
+                ))}
+              </span>
             </div>
           )}
         </div>
       </div>
+
+      {celebrationTitle && (
+        <SubmissionCelebrationBanner
+          title={celebrationTitle}
+          onDismiss={() => setCelebrationTitle(null)}
+        />
+      )}
 
       {feedback && (
         <div className="mb-6 flex items-center justify-between rounded-md border border-hairline bg-surface px-4 py-2.5 text-xs text-ink">
@@ -403,13 +471,20 @@ function ContestDetailView({
                 allowSelfVote={contest.allowSelfVote}
                 votesRemaining={votesRemaining}
                 isVotingPending={voteMutation.isPending}
+                voteBurstKey={voteBursts[sub.id] ?? 0}
                 onVote={() => void handleVote(sub.id)}
               />
             ))}
           </div>
         )
       ) : (
-        <div className="overflow-hidden rounded-lg border border-hairline bg-white">
+        <>
+          <KahootChristmasPodium
+            entries={leaderboard.data?.entries ?? []}
+            replayKey={podiumReplayKey}
+            onReplay={() => setPodiumReplayKey((k) => k + 1)}
+          />
+          <div className="overflow-hidden rounded-lg border border-hairline bg-white">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-hairline bg-surface font-mono text-[10px] uppercase text-zinc-500">
               <tr>
@@ -454,9 +529,10 @@ function ContestDetailView({
                   </td>
                 </tr>
               )}
-            </tbody>
-          </table>
-        </div>
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {/* Submit Design Modal */}
@@ -483,6 +559,13 @@ function ContestDetailView({
               Bei Einreichung wird ein unveränderlicher Snapshot deines Designs
               eingefroren. Maximal 1 Einreichung pro Wettbewerb.
             </p>
+
+            {isEditorDirty && (
+              <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                Hinweis: Du hast ungespeicherte Änderungen im Studio. Speichere deinen
+                Entwurf dort zuerst, damit die neueste Version eingereicht wird.
+              </div>
+            )}
 
             <form onSubmit={handleSubmitDesign} className="space-y-4">
               {eligibleDesigns.length === 0 ? (
@@ -861,6 +944,7 @@ export function ContestsPage() {
   const [deletingContest, setDeletingContest] = useState<ContestDTO | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [listFeedback, setListFeedback] = useState<string | null>(null);
+  const [festiveEnabled, setFestiveEnabled] = useState(true);
 
   const contests = useContests();
   const templates = useTemplates();
@@ -887,6 +971,7 @@ export function ContestsPage() {
 
   return (
     <>
+      <FestiveSnowOverlay enabled={festiveEnabled} />
       {selectedContestId ? (
         <ContestDetailView
           contestId={selectedContestId}
@@ -911,16 +996,30 @@ export function ContestsPage() {
               </p>
             </div>
 
-            {canEditContest && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setFormModal({ open: true, contest: null })}
-                className="inline-flex items-center gap-1.5 rounded-md bg-ink px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-85"
+                onClick={() => setFestiveEnabled((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                  festiveEnabled
+                    ? 'border-emerald-600/30 bg-emerald-50 text-emerald-800'
+                    : 'border-hairline bg-white text-zinc-500 hover:text-ink'
+                }`}
               >
-                <Plus className="h-3.5 w-3.5" />
-                Wettbewerb anlegen
+                <Snowflake className="h-3.5 w-3.5" />
+                {festiveEnabled ? 'Festtags-Effekte an' : 'Effekte aus'}
               </button>
-            )}
+              {canEditContest && (
+                <button
+                  type="button"
+                  onClick={() => setFormModal({ open: true, contest: null })}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-ink px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-85"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Wettbewerb anlegen
+                </button>
+              )}
+            </div>
           </div>
 
           {listFeedback && (

@@ -34,6 +34,9 @@ async function tryRefreshSession(): Promise<boolean> {
   return refreshPromise;
 }
 
+const TRANSIENT_STATUSES = new Set([502, 503, 504]);
+const RETRY_DELAYS_MS = [400, 900];
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -45,11 +48,39 @@ export async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(path, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  const canRetryTransient = !NO_REFRESH_PATHS.has(path);
+  let response: Response | null = null;
+  let lastNetworkError: unknown = null;
+
+  for (let attempt = 0; attempt <= (canRetryTransient ? RETRY_DELAYS_MS.length : 0); attempt++) {
+    try {
+      response = await fetch(path, {
+        ...options,
+        headers,
+        credentials: 'include',
+      });
+      if (
+        canRetryTransient &&
+        TRANSIENT_STATUSES.has(response.status) &&
+        attempt < RETRY_DELAYS_MS.length
+      ) {
+        await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]!));
+        continue;
+      }
+      lastNetworkError = null;
+      break;
+    } catch (err) {
+      lastNetworkError = err;
+      if (!canRetryTransient || attempt >= RETRY_DELAYS_MS.length) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]!));
+    }
+  }
+
+  if (!response) {
+    throw lastNetworkError instanceof Error ? lastNetworkError : new Error('Netzwerkfehler');
+  }
 
   if (
     response.status === 401 &&

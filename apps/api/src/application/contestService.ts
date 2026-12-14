@@ -89,6 +89,13 @@ async function cloneSnapshotObject(
   const ext = sourceKey.endsWith('.png') ? 'png' : 'webp';
   const frozenKey = `contests/${contestId}/frozen-${crypto.randomUUID()}-${side}.${ext}`;
   const body = await sourceObj.arrayBuffer();
+  if (body.byteLength === 0) {
+    throw new DomainError(
+      'PREVIEW_REQUIRED',
+      400,
+      'Vorschaubild ist leer. Bitte Design im Editor erneut speichern.'
+    );
+  }
   await uploadObject(bucket, {
     key: frozenKey,
     body,

@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.js';
 
-const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+const MAX_LOGO_BYTES = 6 * 1024 * 1024;
 const MAX_PREVIEW_BYTES = 3 * 1024 * 1024;
 const MAX_INPUT_PIXELS = 25_000_000;
 
@@ -184,7 +184,7 @@ export function validateUploadedLogo(bytes: Uint8Array): {
   height: number;
 } {
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_LOGO_BYTES) {
-    throw new DomainError('INVALID_FILE_SIZE', 400, 'Datei darf maximal 2 MB groß sein.');
+    throw new DomainError('INVALID_FILE_SIZE', 400, 'Datei darf maximal 6 MB groß sein.');
   }
 
   const format = detectImageMagicBytes(bytes);

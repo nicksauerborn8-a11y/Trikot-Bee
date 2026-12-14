@@ -62,8 +62,8 @@ describe('imageValidator', () => {
     expect(() => validateUploadedLogo(random)).toThrow(DomainError);
   });
 
-  it('enforces 2MB logo limit and 3MB preview limit', () => {
-    const oversizedLogo = new Uint8Array(2 * 1024 * 1024 + 1);
+  it('enforces 6MB logo limit and 3MB preview limit', () => {
+    const oversizedLogo = new Uint8Array(6 * 1024 * 1024 + 1);
     oversizedLogo.set(makePngBytes(64, 64), 0);
     expect(() => validateUploadedLogo(oversizedLogo)).toThrow(DomainError);
     expect(() => validateUploadedLogo(new Uint8Array(0))).toThrow(DomainError);

@@ -3,10 +3,12 @@ import {
   Check,
   Globe,
   Image as ImageIcon,
+  Layers,
   Lock,
   Plus,
   Redo2,
   RotateCcw,
+  RotateCw,
   Save,
   Sparkles,
   Trash2,
@@ -26,15 +28,19 @@ import {
 import {
   DEFAULT_UV_ZONES,
   KIT_PRESETS,
+  type CustomOverlay,
   type CustomText,
   type FontFamily,
   type JerseyCut,
   type LogoPlacement,
   type LogoZoneId,
+  type OverlayBlendMode,
+  type OverlayTarget,
   type PatternType,
   type TextDecoration,
   type TextZoneId,
 } from '@trikot-bee/shared';
+import { ApiError } from '../../api/client';
 import {
   useCreateDesignMutation,
   useDeleteAssetMutation,
@@ -43,7 +49,7 @@ import {
   useUploadLogoMutation,
   useUserAssets,
 } from '../../api/hooks';
-import { processAssetImage } from '../../engine/backgroundRemoval';
+import { prepareImageForUpload, processAssetImage } from '../../engine/backgroundRemoval';
 import {
   STUDIO_BACKGROUNDS,
   getStudioBackgroundPreset,
@@ -223,12 +229,15 @@ export function EditorPage() {
   const viewportRef = useRef<ThreeJerseyViewportHandle | null>(null);
   const dragDepthRef = useRef(0);
   const statusTimerRef = useRef<number | null>(null);
+  const savingRef = useRef(false);
+  const overlayFileInputRef = useRef<HTMLInputElement | null>(null);
   const rawSourceMapRef = useRef(new Map<string, File | Blob | string>());
 
   const [tab, setTab] = useState<InspectorTab>('cut');
   const [patternCategory, setPatternCategory] = useState<PatternCategory>('all');
   const [presetCategory, setPresetCategory] = useState<'all' | 'classic' | 'christmas'>('all');
   const [cameraView, setCameraView] = useState<CameraViewPreset | null>('front');
+  const [autoRotate, setAutoRotate] = useState(false);
   const [bgMenuOpen, setBgMenuOpen] = useState(false);
   const [selectedZone, setSelectedZone] = useState<LogoZoneId>('chest_left');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -342,9 +351,53 @@ export function EditorPage() {
   }, [isDirty]);
 
   const handleCameraPreset = (preset: CameraViewPreset) => {
+    setAutoRotate(false);
     setCameraView(preset);
     viewportRef.current?.setCameraView(preset);
   };
+
+  const handleUploadCustomOverlay = useCallback(
+    async (file: File) => {
+      if (!isSupportedImageFile(file)) {
+        flashStatus('Bitte PNG, WebP, JPG oder SVG verwenden');
+        return;
+      }
+      setIsProcessingAsset(true);
+      try {
+        const prepared = await prepareImageForUpload(file, file.name, 2048);
+        let assetId: string | undefined;
+        let assetUrl = prepared.dataUrl;
+        if (user) {
+          const asset = await uploadLogo.mutateAsync(prepared.file);
+          assetId = asset.id;
+          assetUrl = asset.url;
+        }
+        updateConfig((prev) => {
+          const base = prev.customOverlay;
+          const nextOverlay: CustomOverlay = {
+            assetId,
+            assetUrl,
+            name: file.name.slice(0, 120),
+            target: base?.target ?? 'front',
+            opacity: base?.opacity ?? 0.9,
+            scale: base?.scale ?? 1,
+            offsetX: base?.offsetX ?? 0,
+            offsetY: base?.offsetY ?? 0,
+            rotation: base?.rotation ?? 0,
+            blendMode: base?.blendMode ?? 'source-over',
+            repeat: base?.repeat ?? false,
+          };
+          return { ...prev, customOverlay: nextOverlay };
+        });
+        flashStatus('Eigenes Design-Overlay auf Trikot platziert');
+      } catch (err) {
+        flashStatus((err as Error).message);
+      } finally {
+        setIsProcessingAsset(false);
+      }
+    },
+    [flashStatus, updateConfig, uploadLogo, user]
+  );
 
   const handleSelectCut = (cut: JerseyCut) => {
     const matchingTemplate = templates.find((t) => t.cut === cut);
@@ -686,18 +739,16 @@ export function EditorPage() {
       flashStatus('Kein aktives Template verfügbar');
       return;
     }
-    if (!viewportRef.current) return;
+    if (!viewportRef.current || savingRef.current) return;
+    savingRef.current = true;
 
     try {
-      // Upload any local pre-login data: URL logos to R2 before persisting design
+      // Upload any local pre-login data: URL graphics (logos, custom brand, custom overlay) before persisting
       const configToSave = structuredClone(config);
       for (const logo of configToSave.logos) {
         if (logo.assetUrl.startsWith('data:image/')) {
-          const blob = await (await fetch(logo.assetUrl)).blob();
-          const mime = blob.type === 'image/png' ? 'image/png' : 'image/webp';
-          const asset = await uploadLogo.mutateAsync(
-            toUploadFile(blob, logo.name ?? 'logo', mime)
-          );
+          const prepared = await prepareImageForUpload(logo.assetUrl, logo.name ?? 'logo', 1536);
+          const asset = await uploadLogo.mutateAsync(prepared.file);
           logo.assetId = asset.id;
           logo.assetUrl = asset.url;
           updateLogo(logo.id, { assetId: asset.id, assetUrl: asset.url });
@@ -708,41 +759,66 @@ export function EditorPage() {
         configToSave.customManufacturerLogoUrl?.startsWith('data:image/') &&
         !configToSave.customManufacturerLogoUrl.startsWith('data:image/svg+xml')
       ) {
-        const blob = await (await fetch(configToSave.customManufacturerLogoUrl)).blob();
-        const mime = blob.type === 'image/png' ? 'image/png' : 'image/webp';
-        const asset = await uploadLogo.mutateAsync(toUploadFile(blob, 'hst-logo', mime));
+        const prepared = await prepareImageForUpload(
+          configToSave.customManufacturerLogoUrl,
+          'hst-logo',
+          1024
+        );
+        const asset = await uploadLogo.mutateAsync(prepared.file);
         configToSave.customManufacturerLogoUrl = asset.url;
         updateConfig((prev) => ({ ...prev, customManufacturerLogoUrl: asset.url }));
       }
+      if (configToSave.customOverlay?.assetUrl.startsWith('data:image/')) {
+        const prepared = await prepareImageForUpload(
+          configToSave.customOverlay.assetUrl,
+          configToSave.customOverlay.name ?? 'overlay',
+          2048
+        );
+        const asset = await uploadLogo.mutateAsync(prepared.file);
+        configToSave.customOverlay.assetId = asset.id;
+        configToSave.customOverlay.assetUrl = asset.url;
+        updateConfig((prev) => ({
+          ...prev,
+          customOverlay: prev.customOverlay
+            ? { ...prev.customOverlay, assetId: asset.id, assetUrl: asset.url }
+            : null,
+        }));
+      }
 
       const { frontDataUrl, backDataUrl } = await viewportRef.current.captureSnapshots();
+      const savePayload = {
+        templateId: activeTemplate.id,
+        title: title.trim() || 'Unbenanntes Trikot',
+        configJson: configToSave,
+        previewFrontDataUrl: frontDataUrl,
+        previewBackDataUrl: backDataUrl,
+        isPublic,
+      };
+
       if (designId) {
-        const { design } = await updateDesign.mutateAsync({
-          id: designId,
-          input: {
-            templateId: activeTemplate.id,
-            title: title.trim() || 'Unbenanntes Trikot',
-            configJson: configToSave,
-            previewFrontDataUrl: frontDataUrl,
-            previewBackDataUrl: backDataUrl,
-            isPublic,
-          },
-        });
-        markSaved(design);
+        try {
+          const { design } = await updateDesign.mutateAsync({
+            id: designId,
+            input: savePayload,
+          });
+          markSaved(design);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) {
+            const { design } = await createDesign.mutateAsync(savePayload);
+            markSaved(design);
+          } else {
+            throw err;
+          }
+        }
       } else {
-        const { design } = await createDesign.mutateAsync({
-          templateId: activeTemplate.id,
-          title: title.trim() || 'Unbenanntes Trikot',
-          configJson: configToSave,
-          previewFrontDataUrl: frontDataUrl,
-          previewBackDataUrl: backDataUrl,
-          isPublic,
-        });
+        const { design } = await createDesign.mutateAsync(savePayload);
         markSaved(design);
       }
-      flashStatus('Entwurf gespeichert');
+      flashStatus('Entwurf sicher gespeichert');
     } catch (err) {
       flashStatus((err as Error).message);
+    } finally {
+      savingRef.current = false;
     }
   };
 
@@ -777,8 +853,10 @@ export function EditorPage() {
             meshUrl={activeTemplate?.meshUrl}
             mannequinMode={mannequinMode}
             background={studioBackground}
+            autoRotate={autoRotate}
             onUserOrbitStart={() => {
               setCameraView(null);
+              setAutoRotate(false);
               setBgMenuOpen(false);
             }}
           />
@@ -898,7 +976,7 @@ export function EditorPage() {
                   type="button"
                   onClick={() => handleCameraPreset(v.id)}
                   className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors sm:px-3.5 ${
-                    cameraView === v.id
+                    cameraView === v.id && !autoRotate
                       ? 'bg-ink text-white'
                       : 'text-zinc-500 hover:text-ink'
                   }`}
@@ -906,6 +984,20 @@ export function EditorPage() {
                   {v.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate((prev) => !prev);
+                  setCameraView(null);
+                }}
+                title="360° Drehteller umschalten"
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  autoRotate ? 'bg-bee text-ink' : 'text-zinc-500 hover:text-ink'
+                }`}
+              >
+                <RotateCw className={`h-3 w-3 ${autoRotate ? 'animate-spin' : ''}`} />
+                360°
+              </button>
             </div>
 
             <div
@@ -1394,6 +1486,295 @@ export function EditorPage() {
                             sleevePattern: e.target.checked,
                           }))
                         }
+                        className="accent-ink"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* Eigenes Design / Grafik-Overlay auf dem Trikot */}
+              <div className="space-y-3 border-t border-hairline pt-5">
+                <div className="flex items-center justify-between">
+                  <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                    <Layers className="h-3.5 w-3.5" />
+                    Eigenes Design-Overlay
+                  </p>
+                  <button
+                    type="button"
+                    disabled={isProcessingAsset || uploadLogo.isPending}
+                    onClick={() => overlayFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded border border-ink bg-ink px-2 py-1 text-[10px] font-medium text-white hover:opacity-90 disabled:opacity-40"
+                  >
+                    <Upload className="h-3 w-3" />
+                    {config.customOverlay ? 'Bild ersetzen' : 'Bild hochladen'}
+                  </button>
+                  <input
+                    ref={overlayFileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) void handleUploadCustomOverlay(file);
+                    }}
+                  />
+                </div>
+
+                {!config.customOverlay ? (
+                  <p className="rounded-md border border-dashed border-hairline px-3 py-2.5 text-[11px] text-zinc-500">
+                    Lade ein eigenes Motiv, Foto oder Muster hoch und steuere Sichtbarkeit,
+                    Größe, Position und Mischmodus frei auf dem Trikot.
+                  </p>
+                ) : (
+                  <div className="space-y-3 rounded-md border border-hairline bg-surface/60 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[11px] font-medium text-ink">
+                        {config.customOverlay.name ?? 'Eigenes Overlay'}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateConfig((prev) => ({
+                              ...prev,
+                              customOverlay: prev.customOverlay
+                                ? {
+                                    ...prev.customOverlay,
+                                    opacity: 0.9,
+                                    scale: 1,
+                                    offsetX: 0,
+                                    offsetY: 0,
+                                    rotation: 0,
+                                    blendMode: 'source-over',
+                                    repeat: false,
+                                  }
+                                : null,
+                            }))
+                          }
+                          title="Position & Größe zurücksetzen"
+                          className="rounded border border-hairline bg-white px-1.5 py-0.5 text-[10px] text-zinc-600 hover:border-ink hover:text-ink"
+                        >
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateConfig((prev) => ({ ...prev, customOverlay: null }))
+                          }
+                          title="Overlay entfernen"
+                          className="rounded border border-hairline bg-white p-1 text-red-600 hover:border-red-300 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Zielbereich */}
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'front', label: 'Vorne' },
+                          { id: 'back', label: 'Hinten' },
+                          { id: 'all', label: 'Komplett' },
+                        ] as ReadonlyArray<{ id: OverlayTarget; label: string }>
+                      ).map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() =>
+                            updateConfig((prev) => ({
+                              ...prev,
+                              customOverlay: prev.customOverlay
+                                ? { ...prev.customOverlay, target: t.id }
+                                : null,
+                            }))
+                          }
+                          className={`rounded border py-1 text-[10px] font-medium transition-colors ${
+                            config.customOverlay?.target === t.id
+                              ? 'border-ink bg-ink text-white'
+                              : 'border-hairline bg-white text-zinc-600 hover:border-zinc-400'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Sichtbarkeit & Größe */}
+                    <div className="grid grid-cols-2 gap-2.5 text-[10px] text-zinc-600">
+                      <label className="space-y-1">
+                        <span className="flex justify-between">
+                          Sichtbarkeit
+                          <span className="font-mono">
+                            {Math.round(config.customOverlay.opacity * 100)}%
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0.05}
+                          max={1}
+                          step={0.05}
+                          value={config.customOverlay.opacity}
+                          onChange={(e) => {
+                            const opacity = Number(e.target.value);
+                            updateConfig((prev) => ({
+                              ...prev,
+                              customOverlay: prev.customOverlay
+                                ? { ...prev.customOverlay, opacity }
+                                : null,
+                            }));
+                          }}
+                          className="w-full"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="flex justify-between">
+                          Größe
+                          <span className="font-mono">
+                            {config.customOverlay.scale.toFixed(2)}×
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0.25}
+                          max={3}
+                          step={0.05}
+                          value={config.customOverlay.scale}
+                          onChange={(e) => {
+                            const scale = Number(e.target.value);
+                            updateConfig((prev) => ({
+                              ...prev,
+                              customOverlay: prev.customOverlay
+                                ? { ...prev.customOverlay, scale }
+                                : null,
+                            }));
+                          }}
+                          className="w-full"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Position X, Y & Drehung */}
+                    <div className="grid grid-cols-3 gap-2 text-[10px] text-zinc-600">
+                      <label className="space-y-1">
+                        <span className="flex justify-between">
+                          X <span className="font-mono">{config.customOverlay.offsetX.toFixed(2)}</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={-1}
+                          max={1}
+                          step={0.05}
+                          value={config.customOverlay.offsetX}
+                          onChange={(e) => {
+                            const offsetX = Number(e.target.value);
+                            updateConfig((prev) => ({
+                              ...prev,
+                              customOverlay: prev.customOverlay
+                                ? { ...prev.customOverlay, offsetX }
+                                : null,
+                            }));
+                          }}
+                          className="w-full"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="flex justify-between">
+                          Y <span className="font-mono">{config.customOverlay.offsetY.toFixed(2)}</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={-1}
+                          max={1}
+                          step={0.05}
+                          value={config.customOverlay.offsetY}
+                          onChange={(e) => {
+                            const offsetY = Number(e.target.value);
+                            updateConfig((prev) => ({
+                              ...prev,
+                              customOverlay: prev.customOverlay
+                                ? { ...prev.customOverlay, offsetY }
+                                : null,
+                            }));
+                          }}
+                          className="w-full"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="flex justify-between">
+                          Drehung <span className="font-mono">{config.customOverlay.rotation}°</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={-180}
+                          max={180}
+                          step={5}
+                          value={config.customOverlay.rotation}
+                          onChange={(e) => {
+                            const rotation = Number(e.target.value);
+                            updateConfig((prev) => ({
+                              ...prev,
+                              customOverlay: prev.customOverlay
+                                ? { ...prev.customOverlay, rotation }
+                                : null,
+                            }));
+                          }}
+                          className="w-full"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Mischmodus & Kacheln */}
+                    <div className="space-y-1.5">
+                      <span className="block text-[10px] text-zinc-500">Mischmodus</span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {(
+                          [
+                            { id: 'source-over', label: 'Normal' },
+                            { id: 'multiply', label: 'Multi' },
+                            { id: 'screen', label: 'Aufhellen' },
+                            { id: 'overlay', label: 'Overlay' },
+                          ] as ReadonlyArray<{ id: OverlayBlendMode; label: string }>
+                        ).map((bm) => (
+                          <button
+                            key={bm.id}
+                            type="button"
+                            onClick={() =>
+                              updateConfig((prev) => ({
+                                ...prev,
+                                customOverlay: prev.customOverlay
+                                  ? { ...prev.customOverlay, blendMode: bm.id }
+                                  : null,
+                              }))
+                            }
+                            className={`rounded border py-1 text-[10px] font-medium transition-colors ${
+                              config.customOverlay?.blendMode === bm.id
+                                ? 'border-ink bg-ink text-white'
+                                : 'border-hairline bg-white text-zinc-600 hover:border-zinc-400'
+                            }`}
+                          >
+                            {bm.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center justify-between pt-0.5 text-[11px] text-zinc-600">
+                      <span>Als Muster wiederholen (Kacheln)</span>
+                      <input
+                        type="checkbox"
+                        checked={config.customOverlay.repeat}
+                        onChange={(e) => {
+                          const repeat = e.target.checked;
+                          updateConfig((prev) => ({
+                            ...prev,
+                            customOverlay: prev.customOverlay
+                              ? { ...prev.customOverlay, repeat }
+                              : null,
+                          }));
+                        }}
                         className="accent-ink"
                       />
                     </label>
@@ -2105,6 +2486,16 @@ export function EditorPage() {
               <Camera className="h-3.5 w-3.5" />
               WebP Export
             </button>
+          </div>
+
+          <div className="flex items-center justify-between text-[10px] text-zinc-400">
+            <span>
+              {isDirty
+                ? 'Lokal zwischengespeichert · Änderungen noch nicht in der Cloud'
+                : designId
+                  ? 'In der Cloud gespeichert'
+                  : 'Bereit'}
+            </span>
           </div>
 
           <button

@@ -168,4 +168,28 @@ describe('editorStore', () => {
     expect(useEditorStore.getState().isDirty).toBe(true);
     expect(useEditorStore.getState().config.baseColor).toBe('#DC2626');
   });
+
+  it('supports updating customOverlay settings with undo/redo', () => {
+    useEditorStore.getState().updateConfig((prev) => ({
+      ...prev,
+      customOverlay: {
+        assetUrl: '/api/v1/media/logos/u1/art.webp',
+        target: 'all',
+        opacity: 0.75,
+        scale: 1.4,
+        offsetX: 0.1,
+        offsetY: -0.2,
+        rotation: 15,
+        blendMode: 'multiply',
+        repeat: true,
+      },
+    }));
+
+    expect(useEditorStore.getState().config.customOverlay?.target).toBe('all');
+    expect(useEditorStore.getState().config.customOverlay?.opacity).toBe(0.75);
+    expect(useEditorStore.getState().config.customOverlay?.repeat).toBe(true);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().config.customOverlay).toBeNull();
+  });
 });

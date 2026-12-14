@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   DEFAULT_DESIGN_CONFIG,
+  designConfigSchema,
   type CustomText,
   type DesignConfig,
   type DesignDTO,
@@ -8,6 +9,77 @@ import {
 } from '@trikot-bee/shared';
 
 const MAX_HISTORY = 40;
+const HISTORY_COALESCE_MS = 350;
+export const DRAFT_STORAGE_KEY = 'trikot-bee:draft:v1';
+
+let lastHistoryKey: string | null = null;
+let lastHistoryAt = 0;
+
+interface PersistedDraft {
+  designId: string | null;
+  templateId: string | null;
+  title: string;
+  isPublic: boolean;
+  config: DesignConfig;
+  isDirty: boolean;
+  updatedAt: number;
+}
+
+function loadPersistedDraft(): PersistedDraft | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedDraft>;
+    const cfgRes = designConfigSchema.safeParse(parsed.config);
+    if (!cfgRes.success) return null;
+    return {
+      designId: typeof parsed.designId === 'string' ? parsed.designId : null,
+      templateId: typeof parsed.templateId === 'string' ? parsed.templateId : null,
+      title: typeof parsed.title === 'string' ? parsed.title : 'Neues Trikot',
+      isPublic: Boolean(parsed.isPublic),
+      config: cfgRes.data,
+      isDirty: Boolean(parsed.isDirty),
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function persistDraftToStorage(draft: PersistedDraft): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+  } catch {
+    // Strip >400KB inline data URLs if localStorage quota is tight so config & edits survive
+    try {
+      const compactConfig = structuredClone(draft.config);
+      if (
+        compactConfig.customOverlay &&
+        compactConfig.customOverlay.assetUrl.startsWith('data:') &&
+        compactConfig.customOverlay.assetUrl.length > 400_000
+      ) {
+        compactConfig.customOverlay = null;
+      }
+      window.localStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({ ...draft, config: compactConfig })
+      );
+    } catch {
+      // Ignore storage quota errors gracefully
+    }
+  }
+}
+
+function clearPersistedDraft(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 interface EditorState {
   designId: string | null;
@@ -37,20 +109,38 @@ interface EditorState {
   markSaved: (design: DesignDTO) => void;
 }
 
-function pushHistory(past: DesignConfig[], current: DesignConfig): DesignConfig[] {
+function pushHistory(
+  past: DesignConfig[],
+  current: DesignConfig,
+  coalesceKey: string | null = null
+): DesignConfig[] {
+  const now = Date.now();
+  if (
+    coalesceKey &&
+    coalesceKey === lastHistoryKey &&
+    now - lastHistoryAt < HISTORY_COALESCE_MS &&
+    past.length > 0
+  ) {
+    lastHistoryAt = now;
+    return past;
+  }
+  lastHistoryKey = coalesceKey;
+  lastHistoryAt = now;
   const next = [...past, structuredClone(current)];
   return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next;
 }
 
+const restoredDraft = loadPersistedDraft();
+
 export const useEditorStore = create<EditorState>((set) => ({
-  designId: null,
-  templateId: null,
-  title: 'Neues Trikot',
-  isPublic: false,
-  config: structuredClone(DEFAULT_DESIGN_CONFIG),
+  designId: restoredDraft?.designId ?? null,
+  templateId: restoredDraft?.templateId ?? null,
+  title: restoredDraft?.title ?? 'Neues Trikot',
+  isPublic: restoredDraft?.isPublic ?? false,
+  config: restoredDraft?.config ?? structuredClone(DEFAULT_DESIGN_CONFIG),
   past: [],
   future: [],
-  isDirty: false,
+  isDirty: restoredDraft?.isDirty ?? false,
 
   setTemplateId: (templateId) => set({ templateId }),
   setTitle: (title) => set({ title, isDirty: true }),
@@ -61,7 +151,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       const nextConfig = updater(structuredClone(state.config));
       return {
         config: nextConfig,
-        past: pushHistory(state.past, state.config),
+        past: pushHistory(state.past, state.config, 'updateConfig'),
         future: [],
         isDirty: true,
       };
@@ -84,7 +174,7 @@ export const useEditorStore = create<EditorState>((set) => ({
         ...state.config,
         logos: state.config.logos.map((l) => (l.id === id ? { ...l, ...patch } : l)),
       },
-      past: pushHistory(state.past, state.config),
+      past: pushHistory(state.past, state.config, `updateLogo:${id}`),
       future: [],
       isDirty: true,
     })),
@@ -138,7 +228,7 @@ export const useEditorStore = create<EditorState>((set) => ({
           t.id === id ? { ...t, ...patch } : t
         ),
       },
-      past: pushHistory(state.past, state.config),
+      past: pushHistory(state.past, state.config, `updateCustomText:${id}`),
       future: [],
       isDirty: true,
     })),
@@ -157,6 +247,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   undo: () =>
     set((state) => {
       if (state.past.length === 0) return state;
+      lastHistoryKey = null;
       const previous = state.past[state.past.length - 1]!;
       return {
         config: previous,
@@ -169,6 +260,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   redo: () =>
     set((state) => {
       if (state.future.length === 0) return state;
+      lastHistoryKey = null;
       const next = state.future[0]!;
       return {
         config: next,
@@ -179,6 +271,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
 
   loadDesign: (design, options) => {
+    lastHistoryKey = null;
     const mergedConfig: DesignConfig = {
       ...structuredClone(DEFAULT_DESIGN_CONFIG),
       ...structuredClone(design.configJson),
@@ -199,7 +292,9 @@ export const useEditorStore = create<EditorState>((set) => ({
     });
   },
 
-  resetDesign: (templateId) =>
+  resetDesign: (templateId) => {
+    lastHistoryKey = null;
+    clearPersistedDraft();
     set((state) => ({
       designId: null,
       templateId: templateId ?? state.templateId,
@@ -209,14 +304,37 @@ export const useEditorStore = create<EditorState>((set) => ({
       past: [],
       future: [],
       isDirty: false,
-    })),
+    }));
+  },
 
-  markSaved: (design) =>
+  markSaved: (design) => {
+    lastHistoryKey = null;
     set({
       designId: design.id,
       templateId: design.templateId,
       title: design.title,
       isPublic: design.isPublic,
       isDirty: false,
-    }),
+    });
+  },
 }));
+
+if (typeof window !== 'undefined') {
+  let saveTimer: number | null = null;
+  useEditorStore.subscribe((state) => {
+    if (!state.isDirty && !state.designId) return;
+    if (saveTimer !== null) window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      saveTimer = null;
+      persistDraftToStorage({
+        designId: state.designId,
+        templateId: state.templateId,
+        title: state.title,
+        isPublic: state.isPublic,
+        config: state.config,
+        isDirty: state.isDirty,
+        updatedAt: Date.now(),
+      });
+    }, 350);
+  });
+}
