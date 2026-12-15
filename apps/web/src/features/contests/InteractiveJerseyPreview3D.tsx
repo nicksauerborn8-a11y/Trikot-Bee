@@ -1,5 +1,5 @@
-import { RotateCw } from 'lucide-react';
-import { Suspense, lazy, useRef, useState } from 'react';
+import { Maximize2, Minimize2, RotateCw } from 'lucide-react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { DesignConfig } from '@trikot-bee/shared';
 import type {
   CameraViewPreset,
@@ -31,6 +31,19 @@ export function InteractiveJerseyPreview3D({
   const [cameraView, setCameraView] = useState<CameraViewPreset | null>('front');
   const [autoRotate, setAutoRotate] = useState(defaultAutoRotate);
   const [mode2D, setMode2D] = useState<'off' | 'front' | 'back'>('off');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isFullscreen]);
 
   const handlePreset = (preset: CameraViewPreset) => {
     setMode2D('off');
@@ -41,8 +54,28 @@ export function InteractiveJerseyPreview3D({
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-lg border border-white/15 bg-black/25 ${heightClass}`}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[60] flex flex-col bg-zinc-950 p-3 sm:p-5'
+          : `relative w-full overflow-hidden rounded-lg border border-white/15 bg-black/25 ${heightClass}`
+      }
     >
+      {isFullscreen && (
+        <div className="mb-2.5 flex items-center justify-between gap-3">
+          <h3 className="truncate text-sm font-bold text-white">{title}</h3>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen(false)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20"
+            aria-label="Vollbild beenden"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+            Vollbild beenden
+          </button>
+        </div>
+      )}
+
+      <div className={isFullscreen ? 'relative min-h-0 w-full flex-1 overflow-hidden rounded-lg border border-white/15 bg-black/25' : 'relative h-full w-full'}>
       {mode2D !== 'off' ? (
         <div className="flex h-full w-full items-center justify-center bg-surface p-3">
           <img
@@ -82,6 +115,20 @@ export function InteractiveJerseyPreview3D({
         <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 font-mono text-[9px] font-medium text-white/90 backdrop-blur-sm">
           3D · Ziehen zum Drehen
         </span>
+      )}
+
+      {/* Fullscreen Toggle */}
+      {!isFullscreen && (
+        <button
+          type="button"
+          onClick={() => setIsFullscreen(true)}
+          title="Vollbild"
+          aria-label="Vollbild"
+          className="absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur-sm transition-colors hover:bg-black/80"
+        >
+          <Maximize2 className="h-3 w-3" />
+          Vollbild
+        </button>
       )}
 
       {/* View Angle & 360/2D Pills */}
@@ -139,6 +186,7 @@ export function InteractiveJerseyPreview3D({
         >
           {mode2D === 'off' ? '2D' : mode2D === 'front' ? '2D V' : '2D H'}
         </button>
+      </div>
       </div>
     </div>
   );

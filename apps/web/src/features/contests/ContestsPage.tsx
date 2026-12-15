@@ -371,6 +371,17 @@ function ContestDetailView({
     }
   }, [submitModalOpen, eligibleDesigns, selectedDesignId]);
 
+  useEffect(() => {
+    if (!inspectSubmission) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInspectSubmission(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [inspectSubmission]);
+
   if (detail.isLoading || !detail.data) {
     return (
       <div className="mx-auto max-w-6xl px-6 py-10 text-xs text-zinc-400">
@@ -959,11 +970,11 @@ function ContestDetailView({
       {/* Interactive 3D Inspection Modal for any submitted card */}
       {inspectSubmission && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-5"
           onClick={() => setInspectSubmission(null)}
         >
           <div
-            className="w-full max-w-xl rounded-xl border border-hairline bg-zinc-950 p-4 text-white shadow-2xl"
+            className="w-full max-w-4xl rounded-xl border border-hairline bg-zinc-950 p-4 text-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between gap-2">
@@ -988,7 +999,7 @@ function ContestDetailView({
               title={inspectSubmission.title}
               frontFallbackUrl={inspectSubmission.frozenPreviewFrontUrl}
               backFallbackUrl={inspectSubmission.frozenPreviewBackUrl}
-              heightClass="h-80 sm:h-96"
+              heightClass="h-[65vh] min-h-[400px] sm:h-[74vh]"
               defaultAutoRotate
             />
           </div>

@@ -553,7 +553,7 @@ export function KahootSpotlightStage({
             title={submission.title}
             frontFallbackUrl={submission.frozenPreviewFrontUrl}
             backFallbackUrl={submission.frozenPreviewBackUrl}
-            heightClass="h-72 sm:h-80"
+            heightClass="h-80 sm:h-[420px]"
           />
         </div>
 
