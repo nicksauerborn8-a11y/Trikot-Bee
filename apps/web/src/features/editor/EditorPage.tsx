@@ -254,6 +254,7 @@ export function EditorPage({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isViewportDragging, setIsViewportDragging] = useState(false);
   const [isProcessingAsset, setIsProcessingAsset] = useState(false);
+  const [isSavingLocal, setIsSavingLocal] = useState(false);
   const [bgSettings, setBgSettings] = useState<BgRemovalSettings>({
     enabled: true,
     tolerance: 32,
@@ -768,6 +769,7 @@ export function EditorPage({
     }
     if (!viewportRef.current || savingRef.current) return;
     savingRef.current = true;
+    setIsSavingLocal(true);
 
     try {
       // Upload any local pre-login data: URL graphics (logos, custom brand, custom overlay) before persisting
@@ -846,10 +848,11 @@ export function EditorPage({
       flashStatus((err as Error).message);
     } finally {
       savingRef.current = false;
+      setIsSavingLocal(false);
     }
   };
 
-  const isSaving = createDesign.isPending || updateDesign.isPending;
+  const isSaving = isSavingLocal || createDesign.isPending || updateDesign.isPending;
 
   const visiblePatterns =
     patternCategory === 'all'
@@ -2580,7 +2583,7 @@ export function EditorPage({
 
           <button
             type="button"
-            disabled={isSaving}
+            disabled={isSaving || isProcessingAsset}
             onClick={handleSave}
             className="flex w-full items-center justify-center gap-2 rounded-md bg-ink py-2.5 text-xs font-medium text-white transition-opacity hover:opacity-85 disabled:opacity-50"
           >

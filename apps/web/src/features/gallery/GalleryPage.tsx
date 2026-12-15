@@ -17,12 +17,14 @@ interface GalleryPageProps {
 function DesignCard({
   design,
   isOwner,
+  isUpdating,
   onEdit,
   onTogglePublic,
   onDelete,
 }: {
   design: DesignDTO;
   isOwner: boolean;
+  isUpdating?: boolean;
   onEdit: () => void;
   onTogglePublic?: () => void;
   onDelete?: () => void;
@@ -74,9 +76,10 @@ function DesignCard({
           {isOwner && onTogglePublic && (
             <button
               type="button"
+              disabled={isUpdating}
               onClick={onTogglePublic}
               title={design.isPublic ? 'Privat stellen' : 'Veröffentlichen'}
-              className="rounded p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-ink"
+              className="rounded p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-ink disabled:opacity-40"
             >
               {design.isPublic ? (
                 <Globe className="h-3.5 w-3.5 text-bee" />
@@ -113,6 +116,7 @@ export function GalleryPage({ onOpenInEditor }: GalleryPageProps) {
   const [scope, setScope] = useState<'mine' | 'public'>('mine');
   const [deletingDesign, setDeletingDesign] = useState<DesignDTO | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [galleryFeedback, setGalleryFeedback] = useState<string | null>(null);
   const user = useAuthStore((s) => s.user);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
   const loadDesign = useEditorStore((s) => s.loadDesign);
@@ -189,6 +193,20 @@ export function GalleryPage({ onOpenInEditor }: GalleryPageProps) {
         </div>
       </div>
 
+      {galleryFeedback && (
+        <div className="mb-6 flex items-center justify-between rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+          <span>{galleryFeedback}</span>
+          <button
+            type="button"
+            onClick={() => setGalleryFeedback(null)}
+            className="text-red-500 hover:text-red-800"
+            aria-label="Schließen"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {scope === 'mine' && !user ? (
         <div className="flex flex-col items-center justify-center rounded-lg border border-hairline py-20 text-center">
           <p className="text-sm font-medium text-ink">
@@ -228,13 +246,24 @@ export function GalleryPage({ onOpenInEditor }: GalleryPageProps) {
               key={design.id}
               design={design}
               isOwner={Boolean(user && user.id === design.userId)}
+              isUpdating={updateDesign.isPending}
               onEdit={() => handleOpenDesign(design)}
-              onTogglePublic={() =>
-                updateDesign.mutate({
-                  id: design.id,
-                  input: { isPublic: !design.isPublic },
-                })
-              }
+              onTogglePublic={() => {
+                setGalleryFeedback(null);
+                updateDesign.mutate(
+                  {
+                    id: design.id,
+                    input: { isPublic: !design.isPublic },
+                  },
+                  {
+                    onError: (err) => {
+                      setGalleryFeedback(
+                        (err as Error).message || 'Sichtbarkeit konnte nicht aktualisiert werden.'
+                      );
+                    },
+                  }
+                );
+              }}
               onDelete={() => {
                 setDeleteError(null);
                 setDeletingDesign(design);

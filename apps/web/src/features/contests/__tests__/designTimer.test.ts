@@ -7,7 +7,8 @@ import {
 
 function makeContest(
   id: string,
-  designTimer: { endsAt: string; durationSec: number } | null
+  designTimer: { endsAt: string; durationSec: number } | null,
+  phase: ContestDTO['phase'] = 'SUBMISSION'
 ): ContestDTO {
   return {
     id,
@@ -20,7 +21,7 @@ function makeContest(
     votingEnd: '2026-12-14T12:00:00.000Z',
     maxVotesPerUser: 3,
     allowSelfVote: false,
-    phase: 'SUBMISSION',
+    phase,
     submissionCount: 0,
     spotlight: null,
     designTimer,
@@ -74,5 +75,17 @@ describe('pickActiveDesignTimerContest', () => {
       'expired-grace'
     );
     expect(pickActiveDesignTimerContest([expiredOld], nowMs)).toBeNull();
+  });
+
+  it('ignores CLOSED contests even if designTimer.endsAt is within the 5-minute grace window', () => {
+    const closedContest = makeContest(
+      'closed-contest',
+      {
+        endsAt: new Date(nowMs - 30_000).toISOString(),
+        durationSec: 900,
+      },
+      'CLOSED'
+    );
+    expect(pickActiveDesignTimerContest([closedContest], nowMs)).toBeNull();
   });
 });

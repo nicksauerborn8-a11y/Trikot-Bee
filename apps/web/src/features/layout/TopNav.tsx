@@ -1,4 +1,4 @@
-import { Hexagon, LogOut, User } from 'lucide-react';
+import { Hexagon, LogOut, Snowflake, User } from 'lucide-react';
 import { useLogoutMutation } from '../../api/hooks';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -7,6 +7,8 @@ export type AppTab = 'studio' | 'gallery' | 'contests';
 interface TopNavProps {
   activeTab: AppTab;
   onChangeTab: (tab: AppTab) => void;
+  festiveEnabled: boolean;
+  onToggleFestive: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: AppTab; label: string }> = [
@@ -15,7 +17,12 @@ const NAV_ITEMS: Array<{ id: AppTab; label: string }> = [
   { id: 'contests', label: 'Wettbewerbe' },
 ];
 
-export function TopNav({ activeTab, onChangeTab }: TopNavProps) {
+export function TopNav({
+  activeTab,
+  onChangeTab,
+  festiveEnabled,
+  onToggleFestive,
+}: TopNavProps) {
   const user = useAuthStore((s) => s.user);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
   const logout = useLogoutMutation();
@@ -56,6 +63,22 @@ export function TopNav({ activeTab, onChangeTab }: TopNavProps) {
       </div>
 
       <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
+        <button
+          type="button"
+          aria-pressed={festiveEnabled}
+          onClick={onToggleFestive}
+          title={festiveEnabled ? 'Festtags-Effekte ausschalten' : 'Festtags-Effekte einschalten'}
+          aria-label={festiveEnabled ? 'Festtags-Effekte ausschalten' : 'Festtags-Effekte einschalten'}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors sm:px-2.5 ${
+            festiveEnabled
+              ? 'border-emerald-600/30 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              : 'border-hairline bg-white text-zinc-500 hover:border-zinc-400 hover:text-ink'
+          }`}
+        >
+          <Snowflake className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">{festiveEnabled ? 'Festtag' : 'Aus'}</span>
+        </button>
+
         {user ? (
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
             <div className="flex min-w-0 items-center gap-1 text-xs text-zinc-600 sm:gap-1.5">

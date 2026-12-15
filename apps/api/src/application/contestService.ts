@@ -545,6 +545,13 @@ export async function startContest(
   const clearReset =
     existing.tournamentJson && 'reset' in existing.tournamentJson ? { tournamentJson: null } : {};
 
+  const clampRunningDesignTimer =
+    targetPhase === 'VOTING' &&
+    existing.designEndsAt &&
+    Date.parse(existing.designEndsAt) > now.getTime()
+      ? { designEndsAt: now.toISOString() }
+      : {};
+
   const [updated] = await db
     .update(contests)
     .set({
@@ -552,6 +559,7 @@ export async function startContest(
       votingStart,
       votingEnd,
       ...clearReset,
+      ...clampRunningDesignTimer,
       ...(targetPhase === 'SUBMISSION'
         ? {
             spotlightSubmissionId: null,
@@ -1254,12 +1262,18 @@ export async function startContestTournament(
   const firstId = state.showcaseQueue[0]!;
   const endsAt = new Date(now.getTime() + input.durationSec * 1000).toISOString();
 
+  const clampRunningDesignTimer =
+    existing.designEndsAt && Date.parse(existing.designEndsAt) > now.getTime()
+      ? { designEndsAt: now.toISOString() }
+      : {};
+
   const [updated] = await db
     .update(contests)
     .set({
       submissionStart,
       votingStart,
       votingEnd,
+      ...clampRunningDesignTimer,
       tournamentJson: state,
       spotlightSubmissionId: firstId,
       spotlightDurationSec: input.durationSec,

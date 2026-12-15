@@ -29,16 +29,30 @@ export function AuthModal() {
         await register.mutateAsync({ username, email, password });
       }
       setPassword('');
+      login.reset();
+      register.reset();
       close();
     } catch {
       // Handled via mutation error state
     }
   };
 
+  const handleClose = () => {
+    login.reset();
+    register.reset();
+    close();
+  };
+
+  const handleSwitchMode = (next: 'login' | 'register') => {
+    setMode(next);
+    login.reset();
+    register.reset();
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
-      onClick={close}
+      onClick={handleClose}
     >
       <div
         className="w-full max-w-sm rounded-lg border border-hairline bg-white p-6"
@@ -50,7 +64,7 @@ export function AuthModal() {
           </h2>
           <button
             type="button"
-            onClick={close}
+            onClick={handleClose}
             className="rounded p-1 text-zinc-400 hover:text-ink"
             aria-label="Schließen"
           >
@@ -61,7 +75,7 @@ export function AuthModal() {
         <div className="mb-5 grid grid-cols-2 rounded-md border border-hairline p-0.5 text-xs">
           <button
             type="button"
-            onClick={() => setMode('login')}
+            onClick={() => handleSwitchMode('login')}
             className={`rounded py-1.5 font-medium transition-colors ${
               mode === 'login' ? 'bg-ink text-white' : 'text-zinc-500 hover:text-ink'
             }`}
@@ -70,7 +84,7 @@ export function AuthModal() {
           </button>
           <button
             type="button"
-            onClick={() => setMode('register')}
+            onClick={() => handleSwitchMode('register')}
             className={`rounded py-1.5 font-medium transition-colors ${
               mode === 'register' ? 'bg-ink text-white' : 'text-zinc-500 hover:text-ink'
             }`}

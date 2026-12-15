@@ -221,6 +221,7 @@ export function useDeleteDesignMutation() {
 export function useContests() {
   return useQuery({
     queryKey: queryKeys.contests,
+    refetchInterval: 10_000,
     queryFn: async () => {
       const res = await apiFetch<{ contests: ContestDTO[] }>('/api/v1/contests');
       return res.contests;
@@ -258,6 +259,7 @@ export function useContestLeaderboard(contestId: string | null) {
   return useQuery({
     queryKey: queryKeys.leaderboard(contestId ?? ''),
     enabled: Boolean(contestId),
+    refetchInterval: 4000,
     queryFn: () =>
       apiFetch<{
         phase: ContestDTO['phase'];

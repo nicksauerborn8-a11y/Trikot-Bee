@@ -2056,5 +2056,43 @@ describe('API Integration (Hono + D1 + R2)', () => {
     expect(afterResetBody.contest.phase).toBe('VOTING');
     expect(afterResetBody.contest.tournament).toBeNull();
     expect(afterResetBody.contest.spotlight).toBeNull();
+
+    // 5. Starting a new designTimer and manually jumping to VOTING clamps designTimer.endsAt <= serverNow
+    await app.request(
+      `/api/v1/contests/${contest.id}/start`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ targetPhase: 'SUBMISSION' }),
+      },
+      env
+    );
+    await app.request(
+      `/api/v1/contests/${contest.id}/design-timer`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ durationSec: 600 }),
+      },
+      env
+    );
+    const earlyVoteRes = await app.request(
+      `/api/v1/contests/${contest.id}/start`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ targetPhase: 'VOTING' }),
+      },
+      env
+    );
+    expect(earlyVoteRes.status).toBe(200);
+    const earlyVoteJson = (await earlyVoteRes.json()) as {
+      contest: { phase: string; designTimer: { endsAt: string } | null; votingStart: string };
+    };
+    expect(earlyVoteJson.contest.phase).toBe('VOTING');
+    expect(earlyVoteJson.contest.designTimer).not.toBeNull();
+    expect(Date.parse(earlyVoteJson.contest.designTimer!.endsAt)).toBeLessThanOrEqual(
+      Date.parse(earlyVoteJson.contest.votingStart) + 2000
+    );
   });
 });

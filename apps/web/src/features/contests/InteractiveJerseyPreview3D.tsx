@@ -66,6 +66,7 @@ export function InteractiveJerseyPreview3D({
           <ThreeJerseyViewport
             ref={viewportRef}
             config={config}
+            mannequinMode={config.mannequinStyle ?? 'none'}
             background="christmas-studio"
             autoRotate={autoRotate}
             onUserOrbitStart={() => {

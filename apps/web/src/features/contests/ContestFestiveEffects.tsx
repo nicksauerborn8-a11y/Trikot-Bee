@@ -145,7 +145,7 @@ export function FestiveSnowOverlay({ enabled }: { enabled: boolean }) {
       {/* Subtle twinkling Christmas fairy lights along top strip */}
       <div
         aria-hidden="true"
-        className="pointer-events-none flex items-center justify-around gap-2 overflow-hidden border-b border-emerald-900/10 bg-gradient-to-r from-emerald-950/90 via-red-950/90 to-emerald-950/90 px-4 py-1.5"
+        className="pointer-events-none flex shrink-0 items-center justify-around gap-2 overflow-hidden border-b border-emerald-900/10 bg-gradient-to-r from-emerald-950/90 via-red-950/90 to-emerald-950/90 px-4 py-1.5"
       >
         {FAIRY_LIGHTS.map((color, idx) => (
           <span
@@ -183,8 +183,17 @@ export function FestiveSnowOverlay({ enabled }: { enabled: boolean }) {
   );
 }
 
-export function VoteBurstEffect({ triggerKey }: { triggerKey: number }) {
+export function VoteBurstEffect({
+  triggerKey,
+  rating,
+}: {
+  triggerKey: number;
+  rating?: VoteRating;
+}) {
   if (triggerKey <= 0) return null;
+
+  const picked = rating ? CHRISTMAS_RATING_OPTIONS.find((o) => o.rating === rating) : undefined;
+  const badgeText = picked ? `+${picked.points} ${picked.emoji}` : '+3 ⭐';
 
   return (
     <div
@@ -196,7 +205,7 @@ export function VoteBurstEffect({ triggerKey }: { triggerKey: number }) {
         className="animate-kahoot-float rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white shadow-md"
         style={{ animationDelay: '0ms' }}
       >
-        +1 ⭐
+        {badgeText}
       </span>
       <span
         className="animate-kahoot-float text-base"
@@ -663,7 +672,7 @@ export function pickActiveDesignTimerContest(
   const graceMs = 5 * 60 * 1000;
   const eligible = contests
     .filter((c) => {
-      if (!c.designTimer) return false;
+      if (!c.designTimer || c.phase === 'CLOSED') return false;
       const endMs = Date.parse(c.designTimer.endsAt);
       return Number.isFinite(endMs) && endMs > nowMs - graceMs;
     })

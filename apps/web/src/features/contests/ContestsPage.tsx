@@ -6,7 +6,6 @@ import {
   Plus,
   RotateCw,
   Send,
-  Snowflake,
   Sparkles,
   Timer,
   Trash2,
@@ -47,7 +46,6 @@ import { useEditorStore } from '../../stores/editorStore';
 import {
   CreationCountdownBanner,
   FestiveRatingBar,
-  FestiveSnowOverlay,
   KahootChristmasPodium,
   KahootSpotlightStage,
   SubmissionCelebrationBanner,
@@ -68,6 +66,16 @@ function formatDate(iso: string): string {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
+  });
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
 }
 
@@ -97,7 +105,7 @@ function SubmissionCard({
   isSelf,
   allowSelfVote,
   isVotingPending,
-  voteBurstKey,
+  voteBurst,
   onRate,
   onInspect3D,
   canControlSpotlight,
@@ -111,7 +119,7 @@ function SubmissionCard({
   isSelf: boolean;
   allowSelfVote: boolean;
   isVotingPending: boolean;
-  voteBurstKey: number;
+  voteBurst?: { key: number; rating: VoteRating };
   onRate: (rating: VoteRating) => void;
   onInspect3D: () => void;
   canControlSpotlight?: boolean;
@@ -133,7 +141,7 @@ function SubmissionCard({
             : 'border-hairline hover:-translate-y-0.5'
       }`}
     >
-      <VoteBurstEffect triggerKey={voteBurstKey} />
+      <VoteBurstEffect triggerKey={voteBurst?.key ?? 0} rating={voteBurst?.rating} />
       <div className="relative flex aspect-[4/5] items-center justify-center bg-surface">
         {isSpotlightActive && (
           <span className="absolute left-2.5 top-2.5 rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow">
@@ -260,7 +268,7 @@ function ContestDetailView({
   const [viewMode, setViewMode] = useState<'entries' | 'leaderboard'>('entries');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [celebrationTitle, setCelebrationTitle] = useState<string | null>(null);
-  const [voteBursts, setVoteBursts] = useState<Record<string, number>>({});
+  const [voteBursts, setVoteBursts] = useState<Record<string, { key: number; rating: VoteRating }>>({});
   const [podiumReplayKey, setPodiumReplayKey] = useState(1);
   const [spotlightDuration, setSpotlightDuration] = useState(30);
   const [designTimerMinutes, setDesignTimerMinutes] = useState(15);
@@ -325,6 +333,21 @@ function ContestDetailView({
     return () => window.clearTimeout(timer);
   }, [detail.data?.contest, clockOffsetMs]);
 
+  const eligibleDesigns = (myDesigns.data ?? []).filter(
+    (d) =>
+      (!detail.data?.contest.requiredTemplateId ||
+        d.templateId === detail.data.contest.requiredTemplateId) &&
+      d.previewFrontUrl &&
+      d.previewBackUrl
+  );
+
+  useEffect(() => {
+    if (!submitModalOpen || eligibleDesigns.length === 0) return;
+    if (!eligibleDesigns.some((d) => d.id === selectedDesignId)) {
+      setSelectedDesignId(eligibleDesigns[0]!.id);
+    }
+  }, [submitModalOpen, eligibleDesigns, selectedDesignId]);
+
   if (detail.isLoading || !detail.data) {
     return (
       <div className="mx-auto max-w-6xl px-6 py-10 text-xs text-zinc-400">
@@ -335,13 +358,6 @@ function ContestDetailView({
 
   const { contest, submissions, mySubmissionId } = detail.data;
   const activeTournament = contest.tournament ?? null;
-
-  const eligibleDesigns = (myDesigns.data ?? []).filter(
-    (d) =>
-      (!contest.requiredTemplateId || d.templateId === contest.requiredTemplateId) &&
-      d.previewFrontUrl &&
-      d.previewBackUrl
-  );
 
   const handleSubmitDesign = async (e: FormEvent) => {
     e.preventDefault();
@@ -378,7 +394,10 @@ function ContestDetailView({
     }
     try {
       await voteMutation.mutateAsync({ submissionId, rating });
-      setVoteBursts((prev) => ({ ...prev, [submissionId]: (prev[submissionId] ?? 0) + 1 }));
+      setVoteBursts((prev) => ({
+        ...prev,
+        [submissionId]: { key: (prev[submissionId]?.key ?? 0) + 1, rating },
+      }));
       const label =
         rating === 'super' ? '⭐ Super (+3)' : rating === 'good' ? '🎄 Gut (+2)' : '🥶 Schlecht (+1)';
       setFeedback(`Bewertung gezählt: ${label}`);
@@ -500,9 +519,9 @@ function ContestDetailView({
             {contest.description}
           </p>
           <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 font-mono text-[11px] text-zinc-500">
-            <span>Einreichung: {formatDate(contest.submissionStart)} – {formatDate(contest.votingStart)}</span>
-            <span>Voting: {formatDate(contest.votingStart)} – {formatDate(contest.votingEnd)}</span>
-            <span>Max. Stimmen: {contest.maxVotesPerUser}</span>
+            <span>Einreichung: {formatDateTime(contest.submissionStart)} – {formatDateTime(contest.votingStart)}</span>
+            <span>Voting: {formatDateTime(contest.votingStart)} – {formatDateTime(contest.votingEnd)}</span>
+            <span>Bewertung: 1× pro Trikot</span>
           </div>
         </div>
 
@@ -559,7 +578,9 @@ function ContestDetailView({
               {autoImportMutation.isPending ? 'Fügt hinzu…' : 'Alle Trikots hinzufügen'}
             </button>
           )}
-          {canEdit && !contest.designTimer && (
+          {canEdit &&
+            !contest.designTimer &&
+            (contest.phase === 'UPCOMING' || contest.phase === 'SUBMISSION') && (
             <div className="inline-flex items-center overflow-hidden rounded-md border border-emerald-600/40 bg-emerald-50">
               <select
                 aria-label="Erstellungs-Countdown Dauer"
@@ -834,10 +855,10 @@ function ContestDetailView({
                 isSelf={Boolean(user && user.id === sub.userId)}
                 allowSelfVote={contest.allowSelfVote}
                 isVotingPending={voteMutation.isPending}
-                voteBurstKey={voteBursts[sub.id] ?? 0}
+                voteBurst={voteBursts[sub.id]}
                 onRate={(rating) => void handleRate(sub.id, rating)}
                 onInspect3D={() => setInspectSubmission(sub)}
-                canControlSpotlight={canEdit}
+                canControlSpotlight={canEdit && !activeTournament}
                 isSpotlightActive={contest.spotlight?.submissionId === sub.id}
                 isSpotlightPending={spotlightMutation.isPending}
                 spotlightDuration={spotlightDuration}
@@ -936,6 +957,7 @@ function ContestDetailView({
               </button>
             </div>
             <InteractiveJerseyPreview3D
+              key={inspectSubmission.id}
               config={inspectSubmission.frozenConfigJson}
               title={inspectSubmission.title}
               frontFallbackUrl={inspectSubmission.frozenPreviewFrontUrl}
@@ -1385,7 +1407,6 @@ export function ContestsPage({
   const [deletingContest, setDeletingContest] = useState<ContestDTO | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [listFeedback, setListFeedback] = useState<string | null>(null);
-  const [festiveEnabled, setFestiveEnabled] = useState(true);
 
   const contests = useContests();
   const templates = useTemplates();
@@ -1412,7 +1433,6 @@ export function ContestsPage({
 
   return (
     <>
-      <FestiveSnowOverlay enabled={festiveEnabled} />
       {selectedContestId ? (
         <ContestDetailView
           contestId={selectedContestId}
@@ -1439,18 +1459,6 @@ export function ContestsPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setFestiveEnabled((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
-                  festiveEnabled
-                    ? 'border-emerald-600/30 bg-emerald-50 text-emerald-800'
-                    : 'border-hairline bg-white text-zinc-500 hover:text-ink'
-                }`}
-              >
-                <Snowflake className="h-3.5 w-3.5" />
-                {festiveEnabled ? 'Festtags-Effekte an' : 'Effekte aus'}
-              </button>
               {canEditContest && (
                 <button
                   type="button"
@@ -1527,8 +1535,8 @@ export function ContestsPage({
 
                   <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:flex-col sm:items-end">
                     <div className="text-left font-mono text-[11px] text-zinc-500 sm:text-right">
-                      <div>Voting ab {formatDate(contest.votingStart)}</div>
-                      <div>Ende {formatDate(contest.votingEnd)}</div>
+                      <div>Voting ab {formatDateTime(contest.votingStart)}</div>
+                      <div>Ende {formatDateTime(contest.votingEnd)}</div>
                     </div>
 
                     {(canEditContest || canDeleteContest) && (
