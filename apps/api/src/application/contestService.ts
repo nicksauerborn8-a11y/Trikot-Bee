@@ -590,6 +590,45 @@ export async function startContest(
   return toContestDTO(finalRow, subRows.length, now);
 }
 
+export async function deleteContestSubmission(
+  db: AppDb,
+  bucket: R2Bucket,
+  contestId: string,
+  submissionId: string
+): Promise<void> {
+  const [existing] = await db
+    .select()
+    .from(contestSubmissions)
+    .where(
+      and(
+        eq(contestSubmissions.id, submissionId),
+        eq(contestSubmissions.contestId, contestId)
+      )
+    )
+    .limit(1);
+
+  if (!existing) {
+    throw new DomainError('SUBMISSION_NOT_FOUND', 404, 'Einreichung nicht gefunden.');
+  }
+
+  await db
+    .update(contests)
+    .set({
+      spotlightSubmissionId: null,
+      spotlightEndsAt: null,
+      spotlightDurationSec: null,
+    })
+    .where(and(eq(contests.id, contestId), eq(contests.spotlightSubmissionId, submissionId)));
+
+  await db.delete(contestSubmissions).where(eq(contestSubmissions.id, submissionId));
+
+  await Promise.all(
+    [existing.frozenPreviewFrontKey, existing.frozenPreviewBackKey]
+      .filter(Boolean)
+      .map((key) => deleteObject(bucket, key).catch(() => {}))
+  );
+}
+
 export async function deleteContest(
   db: AppDb,
   bucket: R2Bucket,

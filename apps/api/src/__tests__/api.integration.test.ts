@@ -644,7 +644,7 @@ describe('API Integration (Hono + D1 + R2)', () => {
     expect(dupSubRes.status).toBe(409);
     expect(r2Store.size).toBe(r2SizeBeforeDup);
 
-    // Mutate original design -> frozen snapshot stays unchanged
+    // Mutate original design during SUBMISSION -> active contest entry syncs to #DC2626
     await app.request(
       `/api/v1/designs/${design1Id}`,
       {
@@ -658,6 +658,14 @@ describe('API Integration (Hono + D1 + R2)', () => {
         }),
       },
       env
+    );
+
+    const syncedDetailRes = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
+    const syncedDetail = (await syncedDetailRes.json()) as {
+      submissions: Array<{ id: string; frozenConfigJson: { baseColor: string } }>;
+    };
+    expect(syncedDetail.submissions.find((s) => s.id === sub1.id)!.frozenConfigJson.baseColor).toBe(
+      '#DC2626'
     );
 
     const sub2Res = await app.request(
@@ -805,13 +813,29 @@ describe('API Integration (Hono + D1 + R2)', () => {
     expect(lb.entries[1]!.totalPoints).toBe(1);
     expect(lb.entries[1]!.rank).toBe(2);
 
-    // Check contest detail confirms frozen config stayed #111111
+    // Mutate original design AFTER VOTING started -> frozen snapshot stays #DC2626
+    await app.request(
+      `/api/v1/designs/${design1Id}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookieHeader(cookies1),
+        },
+        body: JSON.stringify({
+          configJson: { ...DEFAULT_DESIGN_CONFIG, baseColor: '#10B981' },
+        }),
+      },
+      env
+    );
+
+    // Check contest detail confirms frozen config stayed #DC2626 during VOTING
     const detailRes = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
     const detail = (await detailRes.json()) as {
       submissions: Array<{ id: string; frozenConfigJson: { baseColor: string } }>;
     };
     const frozenSub1 = detail.submissions.find((s) => s.id === sub1.id)!;
-    expect(frozenSub1.frozenConfigJson.baseColor).toBe('#111111');
+    expect(frozenSub1.frozenConfigJson.baseColor).toBe('#DC2626');
   });
 
   it('supports moderator/admin contest PATCH, validates merged schedule, enforces role permissions, and cascades DELETE to D1 and R2', async () => {
@@ -2094,5 +2118,134 @@ describe('API Integration (Hono + D1 + R2)', () => {
     expect(Date.parse(earlyVoteJson.contest.designTimer!.endsAt)).toBeLessThanOrEqual(
       Date.parse(earlyVoteJson.contest.votingStart) + 2000
     );
+  });
+
+  it('allows ADMIN (and forbids USER) to delete individual contest submissions and cleans R2 + spotlight', async () => {
+    const { env, r2Store } = createTestEnv({ seed: true });
+    const app = createApp();
+
+    const templatesRes = await app.request('/api/v1/templates', {}, env);
+    const templateId = ((await templatesRes.json()) as { templates: Array<{ id: string }> })
+      .templates[0]!.id;
+
+    const adminLogin = await app.request(
+      '/api/v1/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'admin@trikot-bee.local', password: 'Admin1234!' }),
+      },
+      env
+    );
+    const adminCookies = extractCookies(adminLogin);
+
+    const regRes = await app.request(
+      '/api/v1/auth/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'del_player@example.com',
+          username: 'del_player',
+          password: 'Password123!',
+        }),
+      },
+      env
+    );
+    const playerCookies = extractCookies(regRes);
+
+    const now = Date.now();
+    const contestRes = await app.request(
+      '/api/v1/contests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({
+          title: 'Delete Submission Cup',
+          description: 'Admin submission removal verification.',
+          requiredTemplateId: null,
+          submissionStart: new Date(now - 60_000).toISOString(),
+          votingStart: new Date(now + 24 * 60 * 60 * 1000).toISOString(),
+          votingEnd: new Date(now + 48 * 60 * 60 * 1000).toISOString(),
+          maxVotesPerUser: 3,
+          allowSelfVote: false,
+        }),
+      },
+      env
+    );
+    const { contest } = (await contestRes.json()) as { contest: { id: string } };
+
+    const dRes = await app.request(
+      '/api/v1/designs',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(playerCookies) },
+        body: JSON.stringify({
+          templateId,
+          title: 'Entfernen Test',
+          configJson: DEFAULT_DESIGN_CONFIG,
+          previewFrontDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(160, 160)),
+          previewBackDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(160, 160)),
+        }),
+      },
+      env
+    );
+    const { design } = (await dRes.json()) as { design: { id: string } };
+
+    const subRes = await app.request(
+      `/api/v1/contests/${contest.id}/submit`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(playerCookies) },
+        body: JSON.stringify({ designId: design.id }),
+      },
+      env
+    );
+    expect(subRes.status).toBe(201);
+    const { submission } = (await subRes.json()) as {
+      submission: { id: string; frozenPreviewFrontUrl: string; frozenPreviewBackUrl: string };
+    };
+    const r2KeyFront = submission.frozenPreviewFrontUrl.replace('/api/v1/media/', '');
+    const r2KeyBack = submission.frozenPreviewBackUrl.replace('/api/v1/media/', '');
+    expect(r2Store.has(r2KeyFront)).toBe(true);
+    expect(r2Store.has(r2KeyBack)).toBe(true);
+
+    // Put this submission into spotlight
+    await app.request(
+      `/api/v1/contests/${contest.id}/spotlight`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader(adminCookies) },
+        body: JSON.stringify({ submissionId: submission.id, durationSec: 30 }),
+      },
+      env
+    );
+
+    // Normal USER forbidden -> 403
+    const userDelRes = await app.request(
+      `/api/v1/contests/${contest.id}/submissions/${submission.id}`,
+      { method: 'DELETE', headers: { Cookie: cookieHeader(playerCookies) } },
+      env
+    );
+    expect(userDelRes.status).toBe(403);
+
+    // ADMIN deletes submission -> 204
+    const adminDelRes = await app.request(
+      `/api/v1/contests/${contest.id}/submissions/${submission.id}`,
+      { method: 'DELETE', headers: { Cookie: cookieHeader(adminCookies) } },
+      env
+    );
+    expect(adminDelRes.status).toBe(204);
+
+    // Submission gone, spotlight cleared, R2 keys cleaned up
+    const detailRes = await app.request(`/api/v1/contests/${contest.id}`, {}, env);
+    const detailJson = (await detailRes.json()) as {
+      contest: { spotlight: unknown };
+      submissions: unknown[];
+    };
+    expect(detailJson.submissions).toHaveLength(0);
+    expect(detailJson.contest.spotlight).toBeNull();
+    expect(r2Store.has(r2KeyFront)).toBe(false);
+    expect(r2Store.has(r2KeyBack)).toBe(false);
   });
 });

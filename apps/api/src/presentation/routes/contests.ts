@@ -19,6 +19,7 @@ import {
   castContestVote,
   createContest,
   deleteContest,
+  deleteContestSubmission,
   getContestDetail,
   getContestLeaderboard,
   listContests,
@@ -35,6 +36,7 @@ import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 
 const contestIdParams = z.object({ id: z.string().uuid() });
+const submissionIdParams = z.object({ id: z.string().uuid(), submissionId: z.string().uuid() });
 
 export const contestRoutes = new Hono<AppEnv>();
 
@@ -88,6 +90,19 @@ contestRoutes.delete('/api/v1/contests/:id', requireRole('ADMIN'), async (c) => 
   await deleteContest(c.get('db'), c.env.MEDIA_BUCKET, id);
   return c.body(null, 204);
 });
+
+contestRoutes.delete(
+  '/api/v1/contests/:id/submissions/:submissionId',
+  requireRole('ADMIN'),
+  async (c) => {
+    const { id, submissionId } = submissionIdParams.parse({
+      id: c.req.param('id'),
+      submissionId: c.req.param('submissionId'),
+    });
+    await deleteContestSubmission(c.get('db'), c.env.MEDIA_BUCKET, id, submissionId);
+    return c.body(null, 204);
+  }
+);
 
 contestRoutes.post('/api/v1/contests/:id/submit', requireAuth, async (c) => {
   const { id } = contestIdParams.parse({ id: c.req.param('id') });

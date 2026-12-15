@@ -187,6 +187,8 @@ export function useCreateDesignMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.myDesigns });
       void qc.invalidateQueries({ queryKey: queryKeys.publicDesigns });
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: ['contests'] });
     },
   });
 }
@@ -202,6 +204,8 @@ export function useUpdateDesignMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.myDesigns });
       void qc.invalidateQueries({ queryKey: queryKeys.publicDesigns });
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: ['contests'] });
     },
   });
 }
@@ -214,6 +218,8 @@ export function useDeleteDesignMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.myDesigns });
       void qc.invalidateQueries({ queryKey: queryKeys.publicDesigns });
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: ['contests'] });
     },
   });
 }
@@ -322,6 +328,21 @@ export function useDeleteContestMutation() {
       void qc.invalidateQueries({ queryKey: queryKeys.contests });
       qc.removeQueries({ queryKey: queryKeys.contestDetail(id) });
       void qc.invalidateQueries({ queryKey: queryKeys.leaderboard(id) });
+    },
+  });
+}
+
+export function useDeleteContestSubmissionMutation(contestId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (submissionId: string) =>
+      apiFetch<void>(`/api/v1/contests/${contestId}/submissions/${submissionId}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.contests });
+      void qc.invalidateQueries({ queryKey: queryKeys.contestDetail(contestId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.leaderboard(contestId) });
     },
   });
 }

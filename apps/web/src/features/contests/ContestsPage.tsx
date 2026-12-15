@@ -31,6 +31,7 @@ import {
   useContests,
   useCreateContestMutation,
   useDeleteContestMutation,
+  useDeleteContestSubmissionMutation,
   useMyDesigns,
   useResetTournamentMutation,
   useSetContestDesignTimerMutation,
@@ -113,6 +114,9 @@ function SubmissionCard({
   isSpotlightPending,
   spotlightDuration,
   onStartSpotlight,
+  canDelete,
+  isDeleting,
+  onDelete,
 }: {
   submission: ContestSubmissionDTO;
   canVote: boolean;
@@ -127,6 +131,9 @@ function SubmissionCard({
   isSpotlightPending?: boolean;
   spotlightDuration?: number;
   onStartSpotlight?: () => void;
+  canDelete?: boolean;
+  isDeleting?: boolean;
+  onDelete?: () => void;
 }) {
   const [showBack, setShowBack] = useState(false);
   const selfBlocked = isSelf && !allowSelfVote;
@@ -173,11 +180,25 @@ function SubmissionCard({
       </div>
 
       <div className="space-y-2.5 border-t border-hairline p-3.5">
-        <div>
-          <h3 className="truncate text-xs font-medium text-ink">{submission.title}</h3>
-          <p className="font-mono text-[10px] text-zinc-400">
-            @{submission.username} · {formatDate(submission.submittedAt)}
-          </p>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="truncate text-xs font-medium text-ink">{submission.title}</h3>
+            <p className="font-mono text-[10px] text-zinc-400">
+              @{submission.username} · {formatDate(submission.submittedAt)}
+            </p>
+          </div>
+          {canDelete && onDelete && (
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={onDelete}
+              title="Einreichung löschen"
+              aria-label="Einreichung löschen"
+              className="shrink-0 rounded p-1 text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         {canControlSpotlight && onStartSpotlight && (
@@ -272,6 +293,7 @@ function ContestDetailView({
   const [podiumReplayKey, setPodiumReplayKey] = useState(1);
   const [spotlightDuration, setSpotlightDuration] = useState(30);
   const [designTimerMinutes, setDesignTimerMinutes] = useState(15);
+  const [deletingSubmission, setDeletingSubmission] = useState<ContestSubmissionDTO | null>(null);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const submittingRef = useRef(false);
   const prevPhaseRef = useRef<ContestPhase | null>(null);
@@ -289,6 +311,7 @@ function ContestDetailView({
   const advanceTournamentMutation = useAdvanceTournamentMutation(contestId);
   const resetTournamentMutation = useResetTournamentMutation(contestId);
   const bracketVoteMutation = useCastBracketVoteMutation(contestId);
+  const deleteSubmissionMutation = useDeleteContestSubmissionMutation(contestId);
 
   useEffect(() => {
     if (detail.data?.serverNow) {
@@ -863,6 +886,9 @@ function ContestDetailView({
                 isSpotlightPending={spotlightMutation.isPending}
                 spotlightDuration={spotlightDuration}
                 onStartSpotlight={() => void handleSetSpotlight(sub.id, spotlightDuration)}
+                canDelete={canDelete}
+                isDeleting={deleteSubmissionMutation.isPending}
+                onDelete={() => setDeletingSubmission(sub)}
               />
             ))}
           </div>
@@ -1054,6 +1080,65 @@ function ContestDetailView({
                 {submitMutation.isPending ? 'Friert Snapshot ein…' : 'Jetzt einreichen'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Submission Modal (Admin) */}
+      {deletingSubmission && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
+          onClick={() => !deleteSubmissionMutation.isPending && setDeletingSubmission(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-lg border border-hairline bg-white p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-ink">Einreichung löschen</h2>
+              <button
+                type="button"
+                disabled={deleteSubmissionMutation.isPending}
+                onClick={() => setDeletingSubmission(null)}
+                className="text-zinc-400 hover:text-ink"
+                aria-label="Schließen"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-zinc-600">
+              Möchtest du die Einreichung{' '}
+              <span className="font-medium text-ink">„{deletingSubmission.title}“</span> von{' '}
+              <span className="font-mono">@{deletingSubmission.username}</span> wirklich aus
+              diesem Wettbewerb entfernen?
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleteSubmissionMutation.isPending}
+                onClick={() => setDeletingSubmission(null)}
+                className="rounded-md border border-hairline px-3.5 py-2 text-xs font-medium text-zinc-600 hover:border-zinc-400 hover:text-ink"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="button"
+                disabled={deleteSubmissionMutation.isPending}
+                onClick={async () => {
+                  try {
+                    await deleteSubmissionMutation.mutateAsync(deletingSubmission.id);
+                    setFeedback(`Einreichung „${deletingSubmission.title}“ entfernt.`);
+                    setDeletingSubmission(null);
+                  } catch (err) {
+                    setFeedback((err as Error).message || 'Einreichung konnte nicht gelöscht werden.');
+                    setDeletingSubmission(null);
+                  }
+                }}
+                className="rounded-md bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleteSubmissionMutation.isPending ? 'Wird gelöscht…' : 'Endgültig löschen'}
+              </button>
+            </div>
           </div>
         </div>
       )}

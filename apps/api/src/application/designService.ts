@@ -1,12 +1,18 @@
 import { and, desc, eq } from 'drizzle-orm';
-import type { CreateDesignInput, DesignDTO, UpdateDesignInput } from '@trikot-bee/shared';
+import {
+  getContestPhase,
+  type CreateDesignInput,
+  type DesignDTO,
+  type UpdateDesignInput,
+} from '@trikot-bee/shared';
 import { DomainError } from '../domain/errors.js';
 import type { AppDb } from '../infrastructure/db/index.js';
-import { designs, templates, users } from '../infrastructure/db/schema.js';
+import { contests, contestSubmissions, designs, templates, users } from '../infrastructure/db/schema.js';
 import { validatePreviewDataUrl } from '../infrastructure/media/imageValidator.js';
 import {
   buildMediaUrl,
   deleteObject,
+  getObject,
   uploadObject,
 } from '../infrastructure/storage/r2Storage.js';
 
@@ -193,6 +199,78 @@ export async function updateDesign(
   }
   if (newBackKey && existing.previewBackKey) {
     await deleteObject(bucket, existing.previewBackKey).catch(() => {});
+  }
+
+  // Keep active SUBMISSION-phase contest entries in sync when the designer updates their draft
+  const linkedSubs = await db
+    .select({
+      submission: contestSubmissions,
+      submissionStart: contests.submissionStart,
+      votingStart: contests.votingStart,
+      votingEnd: contests.votingEnd,
+    })
+    .from(contestSubmissions)
+    .innerJoin(contests, eq(contestSubmissions.contestId, contests.id))
+    .where(eq(contestSubmissions.sourceDesignId, designId));
+
+  const now = new Date();
+  for (const row of linkedSubs) {
+    const phase = getContestPhase(
+      {
+        submissionStart: row.submissionStart,
+        votingStart: row.votingStart,
+        votingEnd: row.votingEnd,
+      },
+      now
+    );
+    if (phase !== 'SUBMISSION') continue;
+
+    let syncedFrontKey: string | undefined;
+    let syncedBackKey: string | undefined;
+
+    if (newFrontKey) {
+      const src = await getObject(bucket, newFrontKey);
+      if (src) {
+        const ext = newFrontKey.endsWith('.png') ? 'png' : 'webp';
+        const clonedKey = `contests/${row.submission.contestId}/frozen-${crypto.randomUUID()}-front.${ext}`;
+        await uploadObject(bucket, {
+          key: clonedKey,
+          body: await src.arrayBuffer(),
+          contentType: src.httpMetadata?.contentType ?? (ext === 'png' ? 'image/png' : 'image/webp'),
+        });
+        syncedFrontKey = clonedKey;
+      }
+    }
+    if (newBackKey) {
+      const src = await getObject(bucket, newBackKey);
+      if (src) {
+        const ext = newBackKey.endsWith('.png') ? 'png' : 'webp';
+        const clonedKey = `contests/${row.submission.contestId}/frozen-${crypto.randomUUID()}-back.${ext}`;
+        await uploadObject(bucket, {
+          key: clonedKey,
+          body: await src.arrayBuffer(),
+          contentType: src.httpMetadata?.contentType ?? (ext === 'png' ? 'image/png' : 'image/webp'),
+        });
+        syncedBackKey = clonedKey;
+      }
+    }
+
+    await db
+      .update(contestSubmissions)
+      .set({
+        title: updated!.title,
+        frozenConfigJson: structuredClone(updated!.configJson),
+        ...(syncedFrontKey ? { frozenPreviewFrontKey: syncedFrontKey } : {}),
+        ...(syncedBackKey ? { frozenPreviewBackKey: syncedBackKey } : {}),
+      })
+      .where(eq(contestSubmissions.id, row.submission.id));
+
+    if (syncedFrontKey && row.submission.frozenPreviewFrontKey) {
+      await deleteObject(bucket, row.submission.frozenPreviewFrontKey).catch(() => {});
+    }
+    if (syncedBackKey && row.submission.frozenPreviewBackKey) {
+      await deleteObject(bucket, row.submission.frozenPreviewBackKey).catch(() => {});
+    }
   }
 
   return toDesignDTO(updated!, publicApiUrl);
