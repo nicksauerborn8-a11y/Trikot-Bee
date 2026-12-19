@@ -1,8 +1,12 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { createDb } from './infrastructure/db/index.js';
 import { getEnvConfig, type WorkerEnv } from './infrastructure/env.js';
+import { csrfProtection } from './presentation/middleware/csrf.js';
 import { errorHandler } from './presentation/middleware/errorHandler.js';
+import { securityHeaders } from './presentation/middleware/securityHeaders.js';
+import { siteGate } from './presentation/middleware/siteGate.js';
 import { assetRoutes } from './presentation/routes/assets.js';
 import { authRoutes } from './presentation/routes/auth.js';
 import { contestRoutes } from './presentation/routes/contests.js';
@@ -11,10 +15,14 @@ import { mediaRoutes } from './presentation/routes/media.js';
 import { templateRoutes } from './presentation/routes/templates.js';
 import type { AppEnv } from './presentation/types.js';
 
+const LARGE_BODY_PATHS = new Set(['/api/v1/assets/upload']);
+
 export function createApp(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.onError(errorHandler);
+
+  app.use('*', securityHeaders);
 
   app.use(
     '/api/*',
@@ -42,9 +50,40 @@ export function createApp(): Hono<AppEnv> {
         }
         return null;
       },
+      allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'X-Requested-With'],
+      maxAge: 600,
       credentials: true,
     })
   );
+
+  app.use('/api/*', csrfProtection);
+
+  const defaultBodyLimit = bodyLimit({
+    maxSize: 100 * 1024,
+    onError: (c) =>
+      c.json(
+        { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Anfrage ist zu groß.' } },
+        413
+      ),
+  });
+  const largeBodyLimit = bodyLimit({
+    maxSize: 10 * 1024 * 1024,
+    onError: (c) =>
+      c.json(
+        { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Datei/Anfrage überschreitet das Limit.' } },
+        413
+      ),
+  });
+  app.use('/api/*', async (c, next) => {
+    const path = c.req.path;
+    if (LARGE_BODY_PATHS.has(path) || path.startsWith('/api/v1/designs')) {
+      return largeBodyLimit(c, next);
+    }
+    return defaultBodyLimit(c, next);
+  });
+
+  app.use('*', siteGate);
 
   app.use('/api/*', async (c, next) => {
     c.set('db', createDb(c.env.trikot_bee_db));

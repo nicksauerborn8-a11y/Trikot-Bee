@@ -226,11 +226,21 @@ export const customTextSchema = z.object({
 });
 export type CustomText = z.infer<typeof customTextSchema>;
 
+const ALLOWED_DATA_IMAGE_RE = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
+
+export function isAllowedAssetUrl(url: string): boolean {
+  if (url.includes('..') || url.includes('\\')) return false;
+  if (url.startsWith('/api/v1/media/') || url.startsWith('/patches/')) return true;
+  return ALLOWED_DATA_IMAGE_RE.test(url);
+}
+
+const safeAssetUrlSchema = z.string().min(1).max(2048).refine(isAllowedAssetUrl, 'Ungültige Asset-URL');
+
 export const logoPlacementSchema = z.object({
   id: z.string().min(1).max(64),
   zone: logoZoneIdSchema,
   assetId: z.string().uuid().optional(),
-  assetUrl: z.string().min(1).max(2048),
+  assetUrl: safeAssetUrlSchema,
   name: z.string().max(120).optional(),
   backgroundRemoved: z.boolean().optional(),
   offsetX: z.number().min(-1).max(1).default(0),
@@ -292,7 +302,7 @@ export type OverlayBlendMode = z.infer<typeof overlayBlendModeSchema>;
 
 export const customOverlaySchema = z.object({
   assetId: z.string().uuid().optional(),
-  assetUrl: z.string().min(1).max(2_000_000),
+  assetUrl: z.string().min(1).max(2_000_000).refine(isAllowedAssetUrl, 'Ungültige Asset-URL'),
   name: z.string().max(120).optional(),
   target: overlayTargetSchema.default('front'),
   opacity: z.number().min(0.05).max(1).default(0.9),
@@ -330,7 +340,11 @@ export const designConfigSchema = z.object({
   manufacturerLogoOffsetX: z.number().min(-1).max(1).default(0),
   manufacturerLogoOffsetY: z.number().min(-1).max(1).default(0),
   manufacturerLogoPosition: manufacturerLogoPositionSchema.default('chest_right'),
-  customManufacturerLogoUrl: z.string().max(500_000).optional(),
+  customManufacturerLogoUrl: z
+    .string()
+    .max(500_000)
+    .refine(isAllowedAssetUrl, 'Ungültige Asset-URL')
+    .optional(),
   customManufacturerLogoTintMode: logoTintModeSchema.default('none'),
   customManufacturerLogoTintColors: gradientColorsSchema.optional(),
   customManufacturerLogoTintAngle: z.number().min(0).max(360).default(90),

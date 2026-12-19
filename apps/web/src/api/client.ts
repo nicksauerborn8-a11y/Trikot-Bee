@@ -44,6 +44,7 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const isFormData = options.body instanceof FormData;
   const headers = new Headers(options.headers);
+  headers.set('X-Requested-With', 'trikot-bee');
   if (!isFormData && options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -100,6 +101,9 @@ export async function apiFetch<T>(
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const errObj = (body as { error?: { code?: string; message?: string } }).error;
+    if (response.status === 401 && errObj?.code === 'SITE_LOCKED' && typeof window !== 'undefined') {
+      window.location.reload();
+    }
     throw new ApiError(
       response.status,
       errObj?.code ?? 'HTTP_ERROR',

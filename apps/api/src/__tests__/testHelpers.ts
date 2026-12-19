@@ -225,7 +225,9 @@ export function createInMemoryR2Bucket(): {
   return { bucket, store };
 }
 
-export function createTestEnv(options: { seed?: boolean } = {}): {
+export function createTestEnv(
+  options: { seed?: boolean; siteAccessPassword?: string; cookieSecure?: boolean } = {}
+): {
   env: WorkerEnv;
   sqlite: DatabaseSync;
   r2Store: Map<string, StoredR2Entry>;
@@ -250,6 +252,11 @@ export function createTestEnv(options: { seed?: boolean } = {}): {
     'utf-8'
   );
   sqlite.exec(bracketSql);
+  const rateLimitsSql = fs.readFileSync(
+    path.join(MIGRATIONS_DIR, '0006_security_rate_limits.sql'),
+    'utf-8'
+  );
+  sqlite.exec(rateLimitsSql);
 
   if (options.seed) {
     const seedSql = fs.readFileSync(path.join(MIGRATIONS_DIR, '0002_seed.sql'), 'utf-8');
@@ -272,7 +279,8 @@ export function createTestEnv(options: { seed?: boolean } = {}): {
       MEDIA_BUCKET: bucket,
       JWT_SECRET: 'test-jwt-access-secret-32-characters-long',
       JWT_REFRESH_SECRET: 'test-jwt-refresh-secret-32-characters-long',
-      COOKIE_SECURE: 'false',
+      SITE_ACCESS_PASSWORD: options.siteAccessPassword,
+      COOKIE_SECURE: options.cookieSecure ? 'true' : 'false',
       PUBLIC_API_URL: '',
     },
     sqlite,

@@ -11,8 +11,8 @@ import { contests, contestSubmissions, designs, templates, users } from '../infr
 import { validatePreviewDataUrl } from '../infrastructure/media/imageValidator.js';
 import {
   buildMediaUrl,
+  cloneSnapshotObject,
   deleteObject,
-  getObject,
   uploadObject,
 } from '../infrastructure/storage/r2Storage.js';
 
@@ -225,45 +225,41 @@ export async function updateDesign(
     );
     if (phase !== 'SUBMISSION') continue;
 
-    let syncedFrontKey: string | undefined;
-    let syncedBackKey: string | undefined;
+    let syncedFrontKey: string | null = null;
+    let syncedBackKey: string | null = null;
 
-    if (newFrontKey) {
-      const src = await getObject(bucket, newFrontKey);
-      if (src) {
-        const ext = newFrontKey.endsWith('.png') ? 'png' : 'webp';
-        const clonedKey = `contests/${row.submission.contestId}/frozen-${crypto.randomUUID()}-front.${ext}`;
-        await uploadObject(bucket, {
-          key: clonedKey,
-          body: await src.arrayBuffer(),
-          contentType: src.httpMetadata?.contentType ?? (ext === 'png' ? 'image/png' : 'image/webp'),
-        });
-        syncedFrontKey = clonedKey;
+    try {
+      if (newFrontKey) {
+        syncedFrontKey = await cloneSnapshotObject(
+          bucket,
+          newFrontKey,
+          row.submission.contestId,
+          'front'
+        );
       }
-    }
-    if (newBackKey) {
-      const src = await getObject(bucket, newBackKey);
-      if (src) {
-        const ext = newBackKey.endsWith('.png') ? 'png' : 'webp';
-        const clonedKey = `contests/${row.submission.contestId}/frozen-${crypto.randomUUID()}-back.${ext}`;
-        await uploadObject(bucket, {
-          key: clonedKey,
-          body: await src.arrayBuffer(),
-          contentType: src.httpMetadata?.contentType ?? (ext === 'png' ? 'image/png' : 'image/webp'),
-        });
-        syncedBackKey = clonedKey;
+      if (newBackKey) {
+        syncedBackKey = await cloneSnapshotObject(
+          bucket,
+          newBackKey,
+          row.submission.contestId,
+          'back'
+        );
       }
-    }
 
-    await db
-      .update(contestSubmissions)
-      .set({
-        title: updated!.title,
-        frozenConfigJson: structuredClone(updated!.configJson),
-        ...(syncedFrontKey ? { frozenPreviewFrontKey: syncedFrontKey } : {}),
-        ...(syncedBackKey ? { frozenPreviewBackKey: syncedBackKey } : {}),
-      })
-      .where(eq(contestSubmissions.id, row.submission.id));
+      await db
+        .update(contestSubmissions)
+        .set({
+          title: updated!.title,
+          frozenConfigJson: structuredClone(updated!.configJson),
+          ...(syncedFrontKey ? { frozenPreviewFrontKey: syncedFrontKey } : {}),
+          ...(syncedBackKey ? { frozenPreviewBackKey: syncedBackKey } : {}),
+        })
+        .where(eq(contestSubmissions.id, row.submission.id));
+    } catch (err) {
+      if (syncedFrontKey) await deleteObject(bucket, syncedFrontKey).catch(() => {});
+      if (syncedBackKey) await deleteObject(bucket, syncedBackKey).catch(() => {});
+      throw err;
+    }
 
     if (syncedFrontKey && row.submission.frozenPreviewFrontKey) {
       await deleteObject(bucket, row.submission.frozenPreviewFrontKey).catch(() => {});

@@ -12,6 +12,10 @@ import {
 import type { AppDb } from '../infrastructure/db/index.js';
 import { refreshTokens, users } from '../infrastructure/db/schema.js';
 import type { EnvConfig } from '../infrastructure/env.js';
+import { logSecurityEvent } from '../infrastructure/logging/securityLogger.js';
+
+const DUMMY_PASSWORD_HASH =
+  'pbkdf2_sha256$100000$00000000000000000000000000000000$0000000000000000000000000000000000000000000000000000000000000000';
 
 function toUserDTO(row: typeof users.$inferSelect): UserDTO {
   return {
@@ -135,11 +139,15 @@ export async function loginUser(
     .limit(1);
 
   if (!user) {
+    // Equalize response timing for unknown emails vs wrong passwords
+    await verifyPassword(DUMMY_PASSWORD_HASH, input.password);
+    logSecurityEvent('AUTH_LOGIN_FAILED', { reason: 'user_not_found' });
     throw new DomainError('INVALID_CREDENTIALS', 401, 'Ungültige Zugangsdaten.');
   }
 
   const valid = await verifyPassword(user.passwordHash, input.password);
   if (!valid) {
+    logSecurityEvent('AUTH_LOGIN_FAILED', { reason: 'invalid_password', userId: user.id });
     throw new DomainError('INVALID_CREDENTIALS', 401, 'Ungültige Zugangsdaten.');
   }
 

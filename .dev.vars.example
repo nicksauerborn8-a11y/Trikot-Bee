@@ -2,3 +2,5 @@
 JWT_SECRET=dev-jwt-access-secret-replace-in-production-32chars
 JWT_REFRESH_SECRET=dev-jwt-refresh-secret-replace-in-production-32chars
 COOKIE_SECURE=false
+# Optional: Vorschalt-Passwort für die komplette Seite
+# SITE_ACCESS_PASSWORD=replace-with-local-gate-password

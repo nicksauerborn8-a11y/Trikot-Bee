@@ -249,7 +249,8 @@ export function useContestDetail(contestId: string | null) {
   return useQuery({
     queryKey: queryKeys.contestDetail(contestId ?? ''),
     enabled: Boolean(contestId),
-    refetchInterval: 2000,
+    refetchInterval: (query) =>
+      query.state.data?.contest.phase === 'CLOSED' ? false : 2000,
     queryFn: () =>
       apiFetch<{
         contest: ContestDTO;
@@ -261,11 +262,12 @@ export function useContestDetail(contestId: string | null) {
   });
 }
 
-export function useContestLeaderboard(contestId: string | null) {
+export function useContestLeaderboard(contestId: string | null, poll = true) {
   return useQuery({
     queryKey: queryKeys.leaderboard(contestId ?? ''),
     enabled: Boolean(contestId),
-    refetchInterval: 4000,
+    refetchInterval: (query) =>
+      !poll || query.state.data?.phase === 'CLOSED' ? false : 4000,
     queryFn: () =>
       apiFetch<{
         phase: ContestDTO['phase'];

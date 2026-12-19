@@ -53,7 +53,7 @@ const LEGACY_5_ZONES = [
 const makeLogo = (id: string, overrides: Record<string, unknown> = {}) => ({
   id,
   zone: 'chest_left',
-  assetUrl: 'https://example.com/logo.png',
+  assetUrl: '/api/v1/media/logos/u1/logo.png',
   ...overrides,
 });
 
@@ -632,8 +632,12 @@ describe('gradients, 44 patterns, 12 text decorations, and 16 kit presets', () =
     expect(parsedOverlay.rotation).toBe(0);
     expect(parsedOverlay.blendMode).toBe('source-over');
     expect(parsedOverlay.repeat).toBe(false);
-    expect(customOverlaySchema.safeParse({ assetUrl: 'a', opacity: 0.01 }).success).toBe(false);
-    expect(customOverlaySchema.safeParse({ assetUrl: 'a', scale: 3.5 }).success).toBe(false);
+    expect(customOverlaySchema.safeParse({ assetUrl: '/api/v1/media/logos/u1/a.png', opacity: 0.01 }).success).toBe(false);
+    expect(customOverlaySchema.safeParse({ assetUrl: '/api/v1/media/logos/u1/a.png', scale: 3.5 }).success).toBe(false);
+    expect(customOverlaySchema.safeParse({ assetUrl: 'https://evil.test/track.png' }).success).toBe(false);
+    expect(customOverlaySchema.safeParse({ assetUrl: 'javascript:alert(1)' }).success).toBe(false);
+    expect(customOverlaySchema.safeParse({ assetUrl: 'data:image/svg+xml;base64,PHN2Zz4=' }).success).toBe(false);
+    expect(customOverlaySchema.safeParse({ assetUrl: '/patches/bundesliga.svg' }).success).toBe(true);
   });
 
   it('includes 33 KIT_PRESETS including 17 Christmas presets and validates every preset cleanly', () => {

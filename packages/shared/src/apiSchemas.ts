@@ -159,15 +159,25 @@ export const designTimerContestSchema = z.object({
 });
 export type DesignTimerContestInput = z.infer<typeof designTimerContestSchema>;
 
+function isAllowedTemplateKey(key: string): boolean {
+  if (key.includes('..') || key.includes('\\')) return false;
+  return key.startsWith('procedural://') || key.startsWith('templates/');
+}
+
 export const createTemplateSchema = z.object({
   name: z.string().trim().min(2).max(100),
   cut: jerseyCutSchema.default('set-in'),
-  meshStorageKey: z.string().min(1),
-  normalMapKey: z.string().min(1),
+  meshStorageKey: z.string().min(1).max(255).refine(isAllowedTemplateKey, 'Ungültiger Template-Key'),
+  normalMapKey: z.string().min(1).max(255).refine(isAllowedTemplateKey, 'Ungültiger Template-Key'),
   uvZones: uvZonesSchema,
   isActive: z.boolean().default(true),
 });
 export type CreateTemplateInput = z.infer<typeof createTemplateSchema>;
+
+export const siteGateUnlockSchema = z.object({
+  password: z.string().min(1).max(128),
+});
+export type SiteGateUnlockInput = z.infer<typeof siteGateUnlockSchema>;
 
 export interface UserDTO {
   id: string;

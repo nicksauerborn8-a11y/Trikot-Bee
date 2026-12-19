@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/errors.js';
 
-const MAX_LOGO_BYTES = 6 * 1024 * 1024;
+export const MAX_LOGO_BYTES = 6 * 1024 * 1024;
 const MAX_PREVIEW_BYTES = 3 * 1024 * 1024;
 const MAX_INPUT_PIXELS = 25_000_000;
 

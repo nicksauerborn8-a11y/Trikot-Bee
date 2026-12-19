@@ -5,9 +5,11 @@ import type { UserRole } from '@trikot-bee/shared';
 
 export const ACCESS_COOKIE_NAME = 'tb_access';
 export const REFRESH_COOKIE_NAME = 'tb_refresh';
+export const SITE_GATE_COOKIE_NAME = 'tb_site_gate';
 
 const ACCESS_TTL_SECONDS = 15 * 60;
 const REFRESH_TTL_SECONDS = 14 * 24 * 60 * 60;
+const SITE_GATE_TTL_SECONDS = 7 * 24 * 60 * 60;
 const PBKDF2_ITERATIONS = 100_000;
 const textEncoder = new TextEncoder();
 
@@ -34,7 +36,7 @@ function hexToBytes(hex: string): Uint8Array | null {
   return out;
 }
 
-function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) {
@@ -182,6 +184,56 @@ export function setAuthCookies(
 }
 
 export function clearAuthCookies(c: Context, cookieSecure: boolean): void {
-  deleteCookie(c, ACCESS_COOKIE_NAME, { path: '/', secure: cookieSecure });
-  deleteCookie(c, REFRESH_COOKIE_NAME, { path: '/api/v1/auth', secure: cookieSecure });
+  deleteCookie(c, ACCESS_COOKIE_NAME, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'Lax',
+    secure: cookieSecure,
+  });
+  deleteCookie(c, REFRESH_COOKIE_NAME, {
+    path: '/api/v1/auth',
+    httpOnly: true,
+    sameSite: 'Lax',
+    secure: cookieSecure,
+  });
+}
+
+export async function verifySitePasswordConstantTime(
+  input: string,
+  expected: string
+): Promise<boolean> {
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', textEncoder.encode(input)),
+    crypto.subtle.digest('SHA-256', textEncoder.encode(expected)),
+  ]);
+  return constantTimeEqual(new Uint8Array(a), new Uint8Array(b));
+}
+
+export async function signSiteGateToken(jwtSecret: string): Promise<string> {
+  return new SignJWT({ gate: true })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime(`${SITE_GATE_TTL_SECONDS}s`)
+    .sign(textEncoder.encode(`${jwtSecret}:site-gate`));
+}
+
+export async function verifySiteGateToken(token: string, jwtSecret: string): Promise<boolean> {
+  try {
+    const { payload } = await jwtVerify(token, textEncoder.encode(`${jwtSecret}:site-gate`), {
+      algorithms: ['HS256'],
+    });
+    return payload.gate === true;
+  } catch {
+    return false;
+  }
+}
+
+export function setSiteGateCookie(c: Context, token: string, cookieSecure: boolean): void {
+  setCookie(c, SITE_GATE_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'Lax',
+    secure: cookieSecure,
+    path: '/',
+    maxAge: SITE_GATE_TTL_SECONDS,
+  });
 }

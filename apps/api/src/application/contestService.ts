@@ -41,10 +41,10 @@ import {
 } from '../infrastructure/db/schema.js';
 import {
   buildMediaUrl,
+  cloneSnapshotObject as copyR2Snapshot,
   deleteObject,
-  getObject,
-  uploadObject,
 } from '../infrastructure/storage/r2Storage.js';
+import { logSecurityEvent } from '../infrastructure/logging/securityLogger.js';
 
 function isUniqueConstraintError(err: unknown): boolean {
   let current: unknown = err;
@@ -219,29 +219,14 @@ async function cloneSnapshotObject(
   contestId: string,
   side: 'front' | 'back'
 ): Promise<string> {
-  const sourceObj = await getObject(bucket, sourceKey);
-  if (!sourceObj) {
+  const frozenKey = await copyR2Snapshot(bucket, sourceKey, contestId, side);
+  if (!frozenKey) {
     throw new DomainError(
       'PREVIEW_REQUIRED',
       400,
-      'Vorschaubild im Speicher nicht gefunden. Bitte Design erneut speichern.'
+      'Vorschaubild im Speicher nicht gefunden oder leer. Bitte Design erneut speichern.'
     );
   }
-  const ext = sourceKey.endsWith('.png') ? 'png' : 'webp';
-  const frozenKey = `contests/${contestId}/frozen-${crypto.randomUUID()}-${side}.${ext}`;
-  const body = await sourceObj.arrayBuffer();
-  if (body.byteLength === 0) {
-    throw new DomainError(
-      'PREVIEW_REQUIRED',
-      400,
-      'Vorschaubild ist leer. Bitte Design im Editor erneut speichern.'
-    );
-  }
-  await uploadObject(bucket, {
-    key: frozenKey,
-    body,
-    contentType: sourceObj.httpMetadata?.contentType ?? (ext === 'png' ? 'image/png' : 'image/webp'),
-  });
   return frozenKey;
 }
 
@@ -611,16 +596,47 @@ export async function deleteContestSubmission(
     throw new DomainError('SUBMISSION_NOT_FOUND', 404, 'Einreichung nicht gefunden.');
   }
 
+  const [contestRow] = await db
+    .select({ tournamentJson: contests.tournamentJson })
+    .from(contests)
+    .where(eq(contests.id, contestId))
+    .limit(1);
+
+  const activeTournament = asActiveTournament(contestRow?.tournamentJson);
+  const tournamentRefsSub = Boolean(
+    activeTournament &&
+      (activeTournament.showcaseQueue.includes(submissionId) ||
+        activeTournament.matches.some(
+          (m) => m.submissionAId === submissionId || m.submissionBId === submissionId
+        ))
+  );
+
   await db
     .update(contests)
     .set({
       spotlightSubmissionId: null,
       spotlightEndsAt: null,
       spotlightDurationSec: null,
+      ...(tournamentRefsSub ? { tournamentJson: { reset: true } } : {}),
     })
-    .where(and(eq(contests.id, contestId), eq(contests.spotlightSubmissionId, submissionId)));
+    .where(
+      tournamentRefsSub
+        ? eq(contests.id, contestId)
+        : and(eq(contests.id, contestId), eq(contests.spotlightSubmissionId, submissionId))
+    );
+
+  if (tournamentRefsSub) {
+    await db.delete(contestBracketVotes).where(eq(contestBracketVotes.contestId, contestId));
+  }
 
   await db.delete(contestSubmissions).where(eq(contestSubmissions.id, submissionId));
+
+  logSecurityEvent('ADMIN_ACTION', {
+    action: 'delete_submission',
+    contestId,
+    submissionId,
+    resetTournament: tournamentRefsSub,
+  });
 
   await Promise.all(
     [existing.frozenPreviewFrontKey, existing.frozenPreviewBackKey]
@@ -1025,7 +1041,12 @@ export async function autoImportDesignsToContest(
     .where(eq(contestSubmissions.contestId, contestId));
   const submittedUsers = new Set(existingRows.map((r) => r.userId));
 
-  const conditions = [isNotNull(designs.previewFrontKey), isNotNull(designs.previewBackKey)];
+  const conditions = [
+    isNotNull(designs.previewFrontKey),
+    isNotNull(designs.previewBackKey),
+    // Never import private drafts into public contests regardless of requested scope
+    eq(designs.isPublic, true),
+  ];
   if (input.scope === 'public') {
     conditions.push(eq(designs.isPublic, true));
   }

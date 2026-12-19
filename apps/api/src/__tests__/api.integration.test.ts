@@ -1375,7 +1375,7 @@ describe('API Integration (Hono + D1 + R2)', () => {
             configJson: { ...DEFAULT_DESIGN_CONFIG, baseColor },
             previewFrontDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(200, 200)),
             previewBackDataUrl: toDataUrl('image/webp', makeWebpVp8lBytes(200, 200)),
-            isPublic: false,
+            isPublic: username !== 'private1',
           }),
         },
         env
@@ -1386,6 +1386,7 @@ describe('API Integration (Hono + D1 + R2)', () => {
 
     const user1Cookies = await registerAndDesign('auto1', 'Weihnachts-Home', '#B91C1C');
     await registerAndDesign('auto2', 'Weihnachts-Away', '#065F46');
+    await registerAndDesign('private1', 'Privat-Entwurf', '#1E3A8A');
 
     const now = Date.now();
     const day = 86_400_000;

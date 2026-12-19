@@ -299,7 +299,7 @@ function ContestDetailView({
   const prevPhaseRef = useRef<ContestPhase | null>(null);
 
   const detail = useContestDetail(contestId);
-  const leaderboard = useContestLeaderboard(contestId);
+  const leaderboard = useContestLeaderboard(contestId, viewMode === 'leaderboard');
   const myDesigns = useMyDesigns(Boolean(user) && submitModalOpen);
   const submitMutation = useSubmitToContestMutation(contestId);
   const voteMutation = useCastVoteMutation(contestId);

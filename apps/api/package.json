@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@trikot-bee/shared": "workspace:*",
-    "drizzle-orm": "^0.40.0",
+    "drizzle-orm": "^0.45.2",
     "hono": "^4.13.23",
     "jose": "^6.0.8",
     "zod": "^3.24.2"
@@ -19,7 +19,6 @@
     "@cloudflare/workers-types": "^4.20260301.0",
     "@types/node": "^22.13.5",
     "typescript": "^5.7.3",
-    "vitest": "^3.0.0",
-    "wrangler": "^4.171.0"
+    "vitest": "^3.0.0"
   }
 }

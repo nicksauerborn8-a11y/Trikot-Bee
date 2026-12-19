@@ -174,3 +174,13 @@ export const contestBracketVotes = sqliteTable(
     index('idx_bracket_votes_contest_match').on(table.contestId, table.matchId),
   ]
 );
+
+export const rateLimits = sqliteTable(
+  'rate_limits',
+  {
+    key: text('key').primaryKey(),
+    count: integer('count').notNull(),
+    resetAt: integer('reset_at').notNull(),
+  },
+  (table) => [index('idx_rate_limits_reset_at').on(table.resetAt)]
+);

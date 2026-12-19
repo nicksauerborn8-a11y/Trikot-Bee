@@ -11,7 +11,7 @@ function makeLogo(id: string, zone: LogoPlacement['zone'] = 'chest_left'): LogoP
   return {
     id,
     zone,
-    assetUrl: `https://example.com/${id}.webp`,
+    assetUrl: `/api/v1/media/logos/u1/${id}.webp`,
     offsetX: 0,
     offsetY: 0,
     scale: 1,
